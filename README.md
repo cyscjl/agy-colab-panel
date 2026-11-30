@@ -9,6 +9,11 @@
 - **右侧「概览」面板原生内嵌**：直接挂载在对话右侧「概览」卡片底部，实时查看剩余 CU 余额、RAM / GPU 显存与算力利用率、机房地区、运行时长与闲置倒计时，支持自动保活/手动续期及一键释放。
 - **自动低频排队抢算力**：选择目标硬件配置与轮询间隔（默认 30 秒，遇 429 自动退避），分配成功后声音提醒。
 
+## 推荐搭配
+建议搭配 Google 官方提供的远程 MCP 服务使用：[**MCP Reference: colaboratory.googleapis.com | Colab | Google for Developers**](https://developers.google.com/colab/api/reference/mcp)（远程端点 `https://colaboratory.googleapis.com/mcp`）。
+- **职责互补**：本插件负责**可视化查看精确剩余 CU 余额、实时监控 RAM/VRAM 负载、自动保活防掉线、后台排队抢稀缺 GPU 以及任务结束后一键释放**；而官方 Colab MCP 则为对话中的 AI Agent 提供 `execute_code`、`create_session`、`list_runtimes` 等工具，让 Agent 直接连上面板分配好的云端 GPU/TPU 实例执行 Python 代码。
+- **凭证可复用**：两者底层对接同一个 `colaboratory.googleapis.com` 服务（各自独立维护并自动刷新 OAuth Token），下方配置的同一个 GCP 项目与 OAuth 权限范围两边可直接共用。
+
 ## 安装方式
 
 ### 方式一：下载 Release 压缩包（最简单）
