@@ -97,6 +97,13 @@ function saveConfig(partial) {
       partial.quota_project_id !== undefined ? String(partial.quota_project_id).trim() : current.quota_project_id,
   };
   writeJsonSafe(CONFIG_PATH, next);
+  if (current.client_id && next.client_id && current.client_id !== next.client_id) {
+    clearToken();
+    lastCcuInfo = null;
+    lastPermOrAuthError = false;
+  } else if (current.quota_project_id !== next.quota_project_id) {
+    lastPermOrAuthError = true;
+  }
   return next;
 }
 
@@ -229,14 +236,23 @@ async function startOAuthFlow() {
           throw new Error(tokenJson.error_description || tokenJson.error || '换取访问令牌失败');
         }
 
+        const grantedScope = String(tokenJson.scope || '').trim();
+        const grantedList = grantedScope ? grantedScope.split(/\s+/) : [];
+        if (grantedList.length > 0 && !grantedList.includes('https://www.googleapis.com/auth/colaboratory')) {
+          throw new Error(
+            '未授予 Colab API 权限范围（auth/colaboratory）。请先在 Google Cloud「数据访问 (Scopes)」中添加 https://www.googleapis.com/auth/colaboratory，重新登录并在网页授权页勾选 Colaboratory 权限复选框。'
+          );
+        }
+
         const existing = loadToken() || {};
         saveToken({
           access_token: tokenJson.access_token,
           refresh_token: tokenJson.refresh_token || existing.refresh_token || '',
           token_type: tokenJson.token_type || 'Bearer',
-          scope: tokenJson.scope || OAUTH_SCOPE,
+          scope: grantedScope || OAUTH_SCOPE,
           expiry_date: Date.now() + Number(tokenJson.expires_in || 3600) * 1000 - 60_000,
         });
+        lastPermOrAuthError = false;
 
         authState.status = 'idle';
         authState.error = '';
@@ -276,6 +292,7 @@ async function startOAuthFlow() {
         scope: OAUTH_SCOPE,
         access_type: 'offline',
         prompt: 'consent',
+        include_granted_scopes: 'true',
         state,
         code_challenge: codeChallenge,
         code_challenge_method: 'S256',
@@ -299,49 +316,82 @@ async function startOAuthFlow() {
   });
 }
 
-async function getValidAccessToken() {
+let refreshInFlight = null;
+let lastForcedRefreshAt = 0;
+let lastPermOrAuthError = false;
+
+async function getValidAccessToken({ forceRefresh = false, minRefreshGapMs = 10_000 } = {}) {
   const token = loadToken();
   if (!token || !token.access_token) return null;
 
-  if (token.expiry_date && Date.now() < token.expiry_date) {
+  const notExpired = Boolean(token.expiry_date && Date.now() < token.expiry_date);
+  if (!forceRefresh && notExpired) {
     return token.access_token;
   }
 
-  if (!token.refresh_token) return null;
-
-  const cfg = loadConfig();
-  const form = new URLSearchParams({
-    client_id: cfg.client_id,
-    refresh_token: token.refresh_token,
-    grant_type: 'refresh_token',
-  });
-  if (cfg.client_secret) {
-    form.set('client_secret', cfg.client_secret);
+  if (forceRefresh && notExpired && Date.now() - lastForcedRefreshAt < minRefreshGapMs) {
+    return token.access_token;
   }
 
-  const res = await fetch(OAUTH_TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok || !data.access_token) {
-    return null;
+  if (!token.refresh_token) {
+    return notExpired ? token.access_token : null;
   }
 
-  const updated = {
-    ...token,
-    access_token: data.access_token,
-    scope: data.scope || token.scope || '',
-    expiry_date: Date.now() + Number(data.expires_in || 3600) * 1000 - 60_000,
-  };
-  saveToken(updated);
-  return updated.access_token;
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const latest = loadToken();
+      if (!latest || !latest.refresh_token) return latest?.access_token || null;
+      if (forceRefresh) lastForcedRefreshAt = Date.now();
+
+      const cfg = loadConfig();
+      const form = new URLSearchParams({
+        client_id: cfg.client_id,
+        refresh_token: latest.refresh_token,
+        grant_type: 'refresh_token',
+      });
+      if (cfg.client_secret) {
+        form.set('client_secret', cfg.client_secret);
+      }
+
+      try {
+        const res = await fetch(OAUTH_TOKEN_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: form.toString(),
+          signal: AbortSignal.timeout(10_000),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.access_token) {
+          if (data.error === 'invalid_grant' || data.error === 'unauthorized_client') {
+            clearToken();
+            return null;
+          }
+          return notExpired ? latest.access_token : null;
+        }
+
+        const updated = {
+          ...latest,
+          access_token: data.access_token,
+          refresh_token: data.refresh_token || latest.refresh_token,
+          scope: data.scope || latest.scope || '',
+          expiry_date: Date.now() + Number(data.expires_in || 3600) * 1000 - 60_000,
+        };
+        saveToken(updated);
+        return updated.access_token;
+      } catch {
+        return notExpired ? latest.access_token : null;
+      }
+    })().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+
+  return await refreshInFlight;
 }
 
 // ==================== Colab REST API 客户端 ====================
 
-async function colabRequest(method, apiPath, body = null) {
+async function colabRequest(method, apiPath, body = null, { allowRefreshRetry = true } = {}) {
   const accessToken = await getValidAccessToken();
   if (!accessToken) {
     const err = new Error('尚未登录或凭证已过期，请先完成 Google OAuth 登录。');
@@ -363,6 +413,13 @@ async function colabRequest(method, apiPath, body = null) {
     headers,
     body: body ? JSON.stringify(body) : undefined,
   });
+
+  if ((res.status === 401 || res.status === 403) && allowRefreshRetry) {
+    const refreshedToken = await getValidAccessToken({ forceRefresh: true, minRefreshGapMs: 4000 });
+    if (refreshedToken && refreshedToken !== accessToken) {
+      return await colabRequest(method, apiPath, body, { allowRefreshRetry: false });
+    }
+  }
 
   const text = await res.text();
   let json = {};
@@ -404,10 +461,10 @@ const runtimeMetricsCache = new Map();
 let lastCcuInfo = null;
 let keepAliveEnabled = true;
 
-async function fetchCcuInfo() {
+async function fetchCcuInfo({ allowRefreshRetry = true } = {}) {
+  const accessToken = await getValidAccessToken();
   const tokenObj = loadToken();
   const hasBalanceScope = String(tokenObj?.scope || '').includes('userinfo.email');
-  const accessToken = await getValidAccessToken();
   if (!accessToken) {
     return { ok: false, needs_reauth: true, has_scope: hasBalanceScope, error: '未登录' };
   }
@@ -422,6 +479,13 @@ async function fetchCcuInfo() {
       },
       signal: AbortSignal.timeout(8000),
     });
+
+    if ((res.status === 401 || res.status === 403) && allowRefreshRetry) {
+      const refreshedToken = await getValidAccessToken({ forceRefresh: true, minRefreshGapMs: 4000 });
+      if (refreshedToken && refreshedToken !== accessToken) {
+        return await fetchCcuInfo({ allowRefreshRetry: false });
+      }
+    }
 
     const rawText = await res.text();
     if (!res.ok) {
@@ -678,7 +742,14 @@ async function getStatusPayload() {
   };
 }
 
-async function getOverviewPayload() {
+async function getOverviewPayload({ manual = false } = {}) {
+  if (lastPermOrAuthError || manual) {
+    await getValidAccessToken({
+      forceRefresh: lastPermOrAuthError,
+      minRefreshGapMs: manual ? 1500 : 12_000,
+    });
+  }
+
   const [subRes, rtRes, specRes, ccuRes] = await Promise.allSettled([
     colabRequest('GET', '/v1beta/subscription'),
     colabRequest('GET', '/v1beta/runtimes'),
@@ -687,23 +758,43 @@ async function getOverviewPayload() {
   ]);
 
   const errors = [];
+  const rawReasons = [];
   const subscription =
     subRes.status === 'fulfilled'
       ? subRes.value
-      : (errors.push(`订阅: ${subRes.reason.message}`), {});
+      : (rawReasons.push(subRes.reason), errors.push(`订阅: ${subRes.reason.message}`), {});
   const rawRuntimes =
     rtRes.status === 'fulfilled'
       ? rtRes.value.runtimes || []
-      : (errors.push(`实例: ${rtRes.reason.message}`), []);
+      : (rawReasons.push(rtRes.reason), errors.push(`实例: ${rtRes.reason.message}`), []);
   const runtimes = await enrichRuntimesWithStatus(rawRuntimes);
   const specs =
     specRes.status === 'fulfilled'
       ? (specRes.value.runtimeSpecs || specRes.value.specs || []).map(normalizeSpec)
-      : (errors.push(`规格: ${specRes.reason.message}`), []);
+      : (rawReasons.push(specRes.reason), errors.push(`规格: ${specRes.reason.message}`), []);
   const ccuInfo =
     ccuRes.status === 'fulfilled'
       ? ccuRes.value
       : { ok: false, error: ccuRes.reason?.message || '查询余额失败' };
+
+  const hasPermError =
+    rawReasons.some((r) => r?.status === 401 || r?.status === 403) ||
+    errors.some((e) => /PERMISSION_DENIED|UNAUTHENTICATED/i.test(e));
+  lastPermOrAuthError = hasPermError;
+
+  const needsScopeReauth = errors.some((e) => /insufficient authentication scopes/i.test(e));
+  const needsApiEnable = errors.some((e) => /has not been used in project|it is disabled/i.test(e));
+
+  let finalErrors = errors;
+  if (needsScopeReauth) {
+    finalErrors = [
+      '[PERMISSION_DENIED] 当前凭证缺少 Colab OAuth 权限范围 (auth/colaboratory)。若刚在 GCP「数据访问 (Scopes)」补加了范围，请直接点下方「重新授权」生效（并在网页勾选 Colaboratory 复选框）。',
+    ];
+  } else if (needsApiEnable) {
+    finalErrors = [
+      '[PERMISSION_DENIED] 当前 GCP 项目尚未启用 Colab API (colaboratory.googleapis.com)，或刚开启正在生效（约需 10~30 秒，面板会自动刷新重试，无需重新登录）。',
+    ];
+  }
 
   return {
     ok: true,
@@ -711,7 +802,9 @@ async function getOverviewPayload() {
     ccu_info: ccuInfo,
     runtimes,
     specs,
-    errors,
+    errors: finalErrors,
+    needs_reauth: needsScopeReauth,
+    perm_pending: hasPermError && !needsScopeReauth,
     fetched_at: new Date().toISOString(),
     keep_alive_enabled: keepAliveEnabled,
   };
@@ -768,13 +861,14 @@ app.api('/api/auth/logout', async () => {
   queueState.runId += 1;
   stopPendingOAuthServer();
   lastCcuInfo = null;
+  lastPermOrAuthError = false;
   clearToken();
   return { ok: true };
 });
 
-app.api('/api/overview', async () => {
+app.api('/api/overview', async (data = {}) => {
   try {
-    return await getOverviewPayload();
+    return await getOverviewPayload({ manual: Boolean(data?.manual) });
   } catch (e) {
     return { ok: false, error: e.message };
   }
@@ -877,11 +971,12 @@ const apiHandlers = {
     queueState.runId += 1;
     stopPendingOAuthServer();
     lastCcuInfo = null;
+    lastPermOrAuthError = false;
     clearToken();
     return { ok: true };
   },
-  async overview() {
-    return await getOverviewPayload();
+  async overview(data = {}) {
+    return await getOverviewPayload({ manual: Boolean(data?.manual) });
   },
   async 'runtime.keepalive'(data = {}) {
     if (typeof data.enabled === 'boolean') {

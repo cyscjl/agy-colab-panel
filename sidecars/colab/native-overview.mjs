@@ -100,7 +100,7 @@ function connectCdp(url) {
 }
 
 function buildInjectedScript(origin) {
-  const version = '1.8.2';
+  const version = '1.8.4';
   return `(() => {
   if (location.origin !== ${JSON.stringify(origin)} || window !== window.top) return;
   if (globalThis.__colabOverviewPanel?.version === ${JSON.stringify(version)} && globalThis.__colabOverviewPanel?.active) return;
@@ -213,6 +213,9 @@ function buildInjectedScript(origin) {
     loginState: 'idle',
     authUrl: '',
     error: '',
+    needsReauth: false,
+    permPending: false,
+    permRetryCount: 0,
     toastMsg: '',
     subscription: {},
     ccuInfo: null,
@@ -230,6 +233,8 @@ function buildInjectedScript(origin) {
   let toastTimer = null;
   let queuePollTimer = null;
   let authPollTimer = null;
+  let permRetryTimer = null;
+  let lastFocusSyncAt = 0;
 
   function showToast(msg) {
     state.toastMsg = msg;
@@ -356,7 +361,7 @@ function buildInjectedScript(origin) {
       .replace(/'/g, '&#39;');
   }
 
-  async function syncAll({ refreshOverview = true, silent = false } = {}) {
+  async function syncAll({ refreshOverview = true, silent = false, manual = false } = {}) {
     try {
       const st = await callHost('status');
       const prevLoginState = state.loginState;
@@ -370,20 +375,23 @@ function buildInjectedScript(origin) {
       if (st.login_error) state.error = st.login_error;
       if (!state.hasClientId) state.showSettings = true;
 
+      const justFinishedAuth = prevLoginState === 'pending' && state.loginState === 'idle';
       if (state.authenticated) {
-        if (refreshOverview || (prevLoginState === 'pending' && state.loginState === 'idle')) {
+        if ((refreshOverview && state.loginState !== 'pending') || justFinishedAuth) {
           if (!silent) {
             state.loading = true;
             const refreshBtn = mountEl?.querySelector('[data-action="refresh"]');
             if (refreshBtn) refreshBtn.disabled = true;
           }
-          const ov = await callHost('overview');
+          const ov = await callHost('overview', { manual: Boolean(manual || justFinishedAuth) });
           state.loading = false;
           if (ov.ok) {
             state.subscription = ov.subscription || {};
             state.ccuInfo = ov.ccu_info || null;
             state.runtimes = ov.runtimes || [];
             state.specs = ov.specs || [];
+            state.needsReauth = Boolean(ov.needs_reauth);
+            state.permPending = Boolean(ov.perm_pending);
             if (typeof ov.keep_alive_enabled === 'boolean') state.keepAliveEnabled = ov.keep_alive_enabled;
             const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
             if (!state.selectedSpecKey || !sorted.some(s => specKey(s) === state.selectedSpecKey && s.eligible)) {
@@ -402,11 +410,21 @@ function buildInjectedScript(origin) {
         await pollQueueStatus({ silent: true });
       } else {
         state.loading = false;
+        state.needsReauth = false;
+        state.permPending = false;
+      }
+
+      clearTimeout(permRetryTimer);
+      if (state.authenticated && state.open && state.permPending && state.loginState !== 'pending' && state.permRetryCount < 6) {
+        state.permRetryCount += 1;
+        permRetryTimer = setTimeout(() => syncAll({ refreshOverview: true, silent: true }), 10000);
+      } else if (!state.permPending) {
+        state.permRetryCount = 0;
       }
 
       clearTimeout(authPollTimer);
       if (state.loginState === 'pending') {
-        authPollTimer = setTimeout(() => syncAll({ refreshOverview: true, silent: true }), 1800);
+        authPollTimer = setTimeout(() => syncAll({ refreshOverview: false, silent: true }), 1800);
       }
     } catch (e) {
       state.loading = false;
@@ -523,7 +541,19 @@ function buildInjectedScript(origin) {
         </div>
       \`;
 
-      const errHtml = state.error ? \`<div class="cb-err">\${escapeHtml(state.error)}</div>\` : '';
+      const errHtml = state.error
+        ? \`<div class="cb-err" style="display:flex;flex-direction:column;gap:5px;">
+            <span>\${escapeHtml(state.error)}</span>
+            \${state.authenticated && (state.needsReauth || state.loginState === 'pending') ? \`
+              <div class="cb-row" style="justify-content:flex-end;gap:4px;">
+                \${state.authUrl && state.loginState === 'pending' ? \`<button type="button" class="cb-btn" data-action="copy-auth-url">复制链接</button>\` : ''}
+                <button type="button" class="cb-btn cb-btn-primary" data-action="login" \${state.loginState === 'pending' ? 'disabled' : ''}>
+                  \${state.loginState === 'pending' ? '等待浏览器授权...' : '重新授权'}
+                </button>
+              </div>
+            \` : ''}
+          </div>\`
+        : '';
 
       const settingsHtml = state.showSettings ? \`
         <div class="cb-rt-item">
@@ -535,9 +565,11 @@ function buildInjectedScript(origin) {
             <span>申请直达:</span>
             <a href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:none;">1.启用API</a>
             <span>·</span>
-            <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:none;">2.测试用户</a>
+            <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:none;">2.测试用户</a>
             <span>·</span>
-            <a href="https://console.cloud.google.com/apis/credentials/oauthclient" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:none;">3.桌面凭证</a>
+            <a href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:none;">3.权限范围</a>
+            <span>·</span>
+            <a href="https://console.cloud.google.com/apis/credentials/oauthclient" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:none;">4.桌面凭证</a>
           </div>
           <textarea class="cb-textarea" data-field="secret-json" placeholder="粘贴 client_secret.json 全文"></textarea>
           <input class="cb-input" data-field="project-id" type="text" placeholder="Quota Project ID (可选)" value="\${escapeHtml(state.quotaProjectId)}" />
@@ -781,7 +813,8 @@ function buildInjectedScript(origin) {
       state.showSettings = !state.showSettings;
       render();
     } else if (action === 'refresh') {
-      syncAll({ refreshOverview: true, silent: false });
+      state.permRetryCount = 0;
+      syncAll({ refreshOverview: true, silent: false, manual: true });
     } else if (action === 'keepalive-now') {
       btn.disabled = true;
       callHost('runtime.keepalive', { enabled: true })
@@ -821,7 +854,7 @@ function buildInjectedScript(origin) {
           if (res.auth_url) state.authUrl = res.auth_url;
           render();
           clearTimeout(authPollTimer);
-          authPollTimer = setTimeout(() => syncAll({ refreshOverview: true, silent: true }), 1800);
+          authPollTimer = setTimeout(() => syncAll({ refreshOverview: false, silent: true }), 1800);
         })
         .catch((err) => {
           state.loginState = 'idle';
@@ -936,9 +969,20 @@ function buildInjectedScript(origin) {
   ensureMounted();
   syncAll({ refreshOverview: true });
 
+  function onWindowFocus() {
+    if (document.visibilityState === 'hidden') return;
+    if (state.authenticated && state.open && state.error && state.loginState !== 'pending' && Date.now() - lastFocusSyncAt > 4000) {
+      lastFocusSyncAt = Date.now();
+      state.permRetryCount = 0;
+      syncAll({ refreshOverview: true, silent: true, manual: true });
+    }
+  }
+  window.addEventListener('focus', onWindowFocus);
+  document.addEventListener('visibilitychange', onWindowFocus);
+
   const periodicTimer = setInterval(() => {
     ensureMounted();
-    if (state.authenticated && state.open) {
+    if (state.authenticated && state.open && state.loginState !== 'pending') {
       syncAll({ refreshOverview: true, silent: true });
     }
   }, 45000);
@@ -946,13 +990,16 @@ function buildInjectedScript(origin) {
   globalThis.__colabOverviewPanel = {
     version: ${JSON.stringify(version)},
     active: true,
-    refresh: () => syncAll({ refreshOverview: true }),
+    refresh: () => syncAll({ refreshOverview: true, manual: true }),
     dispose() {
       this.active = false;
       observer.disconnect();
+      window.removeEventListener('focus', onWindowFocus);
+      document.removeEventListener('visibilitychange', onWindowFocus);
       clearInterval(periodicTimer);
       clearTimeout(queuePollTimer);
       clearTimeout(authPollTimer);
+      clearTimeout(permRetryTimer);
       clearTimeout(toastTimer);
       if (mountEl) {
         mountEl.remove();

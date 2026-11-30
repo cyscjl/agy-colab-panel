@@ -276,7 +276,7 @@
         <span>Colab 算力面板</span>
       </div>
       <div class="actions">
-        <button id="refreshBtn" class="chip-btn" onclick="refreshOverview()">刷新</button>
+        <button id="refreshBtn" class="chip-btn" onclick="refreshOverview({ manual: true })">刷新</button>
         <button class="chip-btn" onclick="toggleSettings()">配置</button>
       </div>
     </div>
@@ -288,7 +288,7 @@
         <span id="clientPreview" class="section-meta">未配置</span>
       </div>
       <div class="field">
-        <label>粘贴 client_secret.json 全文（首次配置：<a href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" target="_blank" rel="noopener noreferrer" style="color:var(--ag-fg);">1.启用API</a> · <a href="https://console.cloud.google.com/apis/credentials/consent" target="_blank" rel="noopener noreferrer" style="color:var(--ag-fg);">2.测试用户</a> · <a href="https://console.cloud.google.com/apis/credentials/oauthclient" target="_blank" rel="noopener noreferrer" style="color:var(--ag-fg);">3.创建凭证</a>）</label>
+        <label>粘贴 client_secret.json 全文（首次配置：<a href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" target="_blank" rel="noopener noreferrer" style="color:var(--ag-fg);">1.启用API</a> · <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer" style="color:var(--ag-fg);">2.测试用户</a> · <a href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener noreferrer" style="color:var(--ag-fg);">3.权限范围</a> · <a href="https://console.cloud.google.com/apis/credentials/oauthclient" target="_blank" rel="noopener noreferrer" style="color:var(--ag-fg);">4.创建凭证</a>）</label>
         <textarea id="secretJsonInput" placeholder='{"installed":{"client_id":"...","project_id":"...","client_secret":"..."}}'></textarea>
       </div>
       <div class="field">
@@ -385,6 +385,10 @@
     let selectedKey = null;
     let lastAuthUrl = '';
     let queueTimer = null;
+    let permRetryTimer = null;
+    let permRetryCount = 0;
+    let lastFocusSyncAt = 0;
+    let prevLoginState = 'idle';
     let wasRunning = false;
 
     function escapeHtml(str) {
@@ -403,13 +407,23 @@
       setTimeout(() => el.classList.remove('show'), 2200);
     }
 
-    function setError(msg) {
+    function setError(msg, { needsReauth = false, loginPending = false } = {}) {
       const el = document.getElementById('errorBox');
       if (!msg) {
         el.classList.add('hidden');
-        el.textContent = '';
+        el.innerHTML = '';
       } else {
-        el.textContent = msg;
+        const actionHtml =
+          needsReauth || loginPending
+            ? `<div style="display:flex;justify-content:flex-end;gap:6px;margin-top:8px;">` +
+              (lastAuthUrl && loginPending
+                ? `<button class="btn btn-ghost btn-sm" onclick="copyAuthUrl()">复制授权链接</button>`
+                : '') +
+              `<button class="btn btn-primary btn-sm" onclick="startLogin()" ${loginPending ? 'disabled' : ''}>${
+                loginPending ? '等待浏览器完成授权...' : '重新授权'
+              }</button></div>`
+            : '';
+        el.innerHTML = `<div>${escapeHtml(msg)}</div>${actionHtml}`;
         el.classList.remove('hidden');
       }
     }
@@ -494,14 +508,22 @@
 
         if (st.login_error) setError(st.login_error);
 
+        const justFinishedAuth = prevLoginState === 'pending' && st.login_state !== 'pending';
+        prevLoginState = st.login_state || 'idle';
+
         if (st.authenticated) {
           document.getElementById('authCard').classList.add('hidden');
           document.getElementById('mainArea').classList.remove('hidden');
           document.getElementById('logoutBtn').classList.remove('hidden');
           document.getElementById('statusDot').className = 'dot online';
-          setError('');
-          await refreshOverview();
-          await pollQueue();
+          if (st.login_state === 'pending') {
+            setError('正在等待浏览器完成授权（请在网页勾选全部权限后点击继续）...', { loginPending: true });
+            setTimeout(syncStatus, 1800);
+          } else {
+            if (!st.login_error) setError('');
+            await refreshOverview({ manual: justFinishedAuth });
+            await pollQueue();
+          }
         } else {
           document.getElementById('authCard').classList.remove('hidden');
           document.getElementById('mainArea').classList.add('hidden');
@@ -722,19 +744,27 @@
       });
     }
 
-    async function refreshOverview() {
+    async function refreshOverview({ manual = false } = {}) {
+      if (manual) permRetryCount = 0;
       const btn = document.getElementById('refreshBtn');
       btn.disabled = true;
       btn.textContent = '同步中';
       try {
-        const data = await callApi('/api/overview');
+        const data = await callApi('/api/overview', { manual: Boolean(manual) });
         renderSubscription(data.subscription || {}, data.ccu_info || null);
         renderRuntimes(data.runtimes || []);
         renderSpecs(data.specs || []);
         if (data.errors && data.errors.length) {
-          setError(data.errors.join(' | '));
+          setError(data.errors.join(' | '), { needsReauth: Boolean(data.needs_reauth) });
         } else {
           setError('');
+        }
+        clearTimeout(permRetryTimer);
+        if (data.perm_pending && permRetryCount < 6) {
+          permRetryCount += 1;
+          permRetryTimer = setTimeout(() => refreshOverview(), 10000);
+        } else if (!data.perm_pending) {
+          permRetryCount = 0;
         }
       } catch (e) {
         setError(e.message);
@@ -885,9 +915,21 @@
       } catch {}
     }
 
+    function onPanelFocus() {
+      if (document.visibilityState === 'hidden') return;
+      const mainVisible = !document.getElementById('mainArea').classList.contains('hidden');
+      const hasError = !document.getElementById('errorBox').classList.contains('hidden');
+      if (mainVisible && hasError && prevLoginState !== 'pending' && Date.now() - lastFocusSyncAt > 4000) {
+        lastFocusSyncAt = Date.now();
+        refreshOverview({ manual: true });
+      }
+    }
+    window.addEventListener('focus', onPanelFocus);
+    document.addEventListener('visibilitychange', onPanelFocus);
+
     syncStatus();
     setInterval(() => {
-      if (!document.getElementById('mainArea').classList.contains('hidden')) {
+      if (!document.getElementById('mainArea').classList.contains('hidden') && prevLoginState !== 'pending') {
         refreshOverview();
       }
     }, 60000);
