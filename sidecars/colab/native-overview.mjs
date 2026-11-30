@@ -100,7 +100,7 @@ function connectCdp(url) {
 }
 
 function buildInjectedScript(origin) {
-  const version = '1.8.4';
+  const version = '1.8.6';
   return `(() => {
   if (location.origin !== ${JSON.stringify(origin)} || window !== window.top) return;
   if (globalThis.__colabOverviewPanel?.version === ${JSON.stringify(version)} && globalThis.__colabOverviewPanel?.active) return;
@@ -362,6 +362,10 @@ function buildInjectedScript(origin) {
   }
 
   async function syncAll({ refreshOverview = true, silent = false, manual = false } = {}) {
+    if (!silent && refreshOverview) {
+      state.loading = true;
+      render();
+    }
     try {
       const st = await callHost('status');
       const prevLoginState = state.loginState;
@@ -378,10 +382,9 @@ function buildInjectedScript(origin) {
       const justFinishedAuth = prevLoginState === 'pending' && state.loginState === 'idle';
       if (state.authenticated) {
         if ((refreshOverview && state.loginState !== 'pending') || justFinishedAuth) {
-          if (!silent) {
+          if (!silent && !state.loading) {
             state.loading = true;
-            const refreshBtn = mountEl?.querySelector('[data-action="refresh"]');
-            if (refreshBtn) refreshBtn.disabled = true;
+            render();
           }
           const ov = await callHost('overview', { manual: Boolean(manual || justFinishedAuth) });
           state.loading = false;
@@ -403,6 +406,9 @@ function buildInjectedScript(origin) {
             }
             if (ov.errors && ov.errors.length) state.error = ov.errors.join(' | ');
             else state.error = '';
+            if (manual && !silent && !state.error) {
+              showToast('已同步');
+            }
           } else if (ov.error) {
             state.error = ov.error;
           }
@@ -427,8 +433,9 @@ function buildInjectedScript(origin) {
         authPollTimer = setTimeout(() => syncAll({ refreshOverview: false, silent: true }), 1800);
       }
     } catch (e) {
-      state.loading = false;
       state.error = e.message || String(e);
+    } finally {
+      state.loading = false;
     }
     render();
   }
@@ -485,8 +492,14 @@ function buildInjectedScript(origin) {
       const accel = firstSpec.accelerator && firstSpec.accelerator !== 'NONE' ? firstSpec.accelerator : 'CPU';
       return { text: state.runtimes.length === 1 ? accel : \`\${state.runtimes.length} 台 (\${accel})\`, tone: 'success' };
     }
+    if (state.open) return { text: '' };
     const tier = formatTier(state.subscription);
-    return { text: tier.label, tone: tier.tone === 'proplus' ? 'success' : tier.tone === 'pro' ? 'active' : undefined };
+    const bal = state.ccuInfo?.ok && state.ccuInfo.balance != null ? Number(state.ccuInfo.balance) : null;
+    const balPart = bal != null ? \` · \${bal >= 100 ? bal.toFixed(1) : bal.toFixed(2)} CU\` : '';
+    return {
+      text: \`\${tier.label}\${balPart}\`,
+      tone: tier.tone === 'proplus' ? 'success' : tier.tone === 'pro' ? 'active' : undefined,
+    };
   }
 
   let lastRenderedSig = '';
@@ -499,8 +512,14 @@ function buildInjectedScript(origin) {
       if (badgeEl) {
         const b = computeBadge();
         badgeEl.textContent = b.text;
+        badgeEl.style.display = b.text ? '' : 'none';
         if (b.tone) badgeEl.setAttribute('data-tone', b.tone);
         else badgeEl.removeAttribute('data-tone');
+      }
+      const rb = mountEl.querySelector('[data-action="refresh"]');
+      if (rb) {
+        rb.disabled = Boolean(state.loading || !state.authenticated);
+        rb.textContent = state.loading ? '同步中' : '刷新';
       }
       return;
     }
@@ -535,7 +554,7 @@ function buildInjectedScript(origin) {
             \${state.toastMsg ? \`<span class="cb-toast">\${escapeHtml(state.toastMsg)}</span>\` : ''}
           </div>
           <div style="display:flex;align-items:center;gap:4px;flex:none;">
-            <button type="button" class="cb-btn" data-action="refresh" \${state.loading || !state.authenticated ? 'disabled' : ''}>刷新</button>
+            <button type="button" class="cb-btn" data-action="refresh" \${state.loading || !state.authenticated ? 'disabled' : ''}>\${state.loading ? '同步中' : '刷新'}</button>
             <button type="button" class="cb-btn" data-action="toggle-settings">\${state.showSettings ? '收起' : '配置'}</button>
           </div>
         </div>
@@ -796,7 +815,11 @@ function buildInjectedScript(origin) {
         \${bodyHtml}
       </section>
     \`;
-    if (nextHtml === lastRenderedSig && mountEl.childElementCount > 0) return;
+    if (nextHtml === lastRenderedSig && mountEl.childElementCount > 0) {
+      const rb = mountEl.querySelector('[data-action="refresh"]');
+      if (rb) rb.disabled = Boolean(state.loading || !state.authenticated);
+      return;
+    }
     lastRenderedSig = nextHtml;
     mountEl.innerHTML = nextHtml;
   }
@@ -1147,7 +1170,7 @@ export function startNativeOverviewIntegration(handlers) {
   const timer = setInterval(poll, 3500);
   poll();
 
-  return async function stop() {
+  async function stop() {
     stopped = true;
     clearInterval(timer);
     for (const client of clients.values()) {
@@ -1160,5 +1183,12 @@ export function startNativeOverviewIntegration(handlers) {
       try { client.socket.close(); } catch {}
     }
     clients.clear();
-  };
+  }
+
+  stop.getHealth = () => ({
+    portFound: fs.existsSync(portFile),
+    attachedCount: clients.size,
+  });
+
+  return stop;
 }

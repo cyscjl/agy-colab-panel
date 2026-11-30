@@ -26,7 +26,7 @@ git clone https://github.com/cyscjl/agy-colab-panel.git "$env:USERPROFILE\.gemin
 ## 启用与打开
 1. **重启 Antigravity**，让客户端扫描新插件目录。
 2. 点击左侧栏 **Customizations → Installed**，确认 **Colab 算力面板**（`agy-colab-panel`）已开启。
-3. 打开任意对话窗口右侧的 **概览** 面板，即可直接在底部看到 **Colab 算力** 区块（也可在右上角 **⋮ → Extensions → Colab 算力面板** 打开独立面板）。
+3. 打开任意对话窗口右侧的 **概览** 面板，即可直接在底部看到 **Colab 算力** 区块（右上角 **⋮ → Extensions → Colab 算力面板** 可查看插件状态与检测更新）。
 
 ## 首次 OAuth 凭证配置
 > **说明**：订阅、实例、规格三个接口均属于同一个 **Colab API (`colaboratory.googleapis.com`)**，无需额外开通其他 Google Cloud API；若遇到 `Request had insufficient authentication scopes` 报错，是因为 OAuth 权限范围（Scopes）未添加或网页登录时漏勾了细分权限框，请严格按以下步骤配置：

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SidecarApp } from 'sidecar_sdk';
 import { startNativeOverviewIntegration } from './native-overview.mjs';
+import { createPluginUpdater } from './updater.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INDEX_HTML_PATH = path.join(__dirname, 'index.html');
@@ -125,17 +126,21 @@ function clearToken() {
 
 function openExternalUrl(url) {
   try {
+    let child;
     if (process.platform === 'win32') {
-      const escaped = url.replace(/'/g, "''");
-      spawn('powershell', ['-NoProfile', '-Command', `Start-Process '${escaped}'`], {
+      const rundll = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'rundll32.exe');
+      child = spawn(rundll, ['url.dll,FileProtocolHandler', url], {
         detached: true,
         stdio: 'ignore',
-      }).unref();
+        windowsHide: true,
+      });
     } else if (process.platform === 'darwin') {
-      spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+      child = spawn('open', [url], { detached: true, stdio: 'ignore' });
     } else {
-      spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+      child = spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
     }
+    child.on('error', () => {});
+    child.unref();
   } catch {}
 }
 
@@ -810,129 +815,6 @@ async function getOverviewPayload({ manual = false } = {}) {
   };
 }
 
-// ==================== 注册 SidecarApp 路由 ====================
-
-const app = new SidecarApp();
-
-app.page('/', () => fs.readFileSync(INDEX_HTML_PATH, 'utf8'));
-
-app.api('/api/status', async () => getStatusPayload());
-
-app.api('/api/config/save', async (data = {}) => {
-  try {
-    if (data.raw_secret_json && String(data.raw_secret_json).trim()) {
-      const parsed = parseClientSecretJson(JSON.parse(String(data.raw_secret_json)));
-      if (!parsed || !parsed.client_id) {
-        return {
-          ok: false,
-          error: '无法识别该 JSON，请粘贴从 Google Cloud 下载的桌面端 client_secret.json 全文。',
-        };
-      }
-      const next = saveConfig({
-        client_id: parsed.client_id,
-        client_secret: parsed.client_secret,
-        quota_project_id: data.quota_project_id || parsed.quota_project_id,
-      });
-      return { ok: true, quota_project_id: next.quota_project_id, has_client_id: true };
-    }
-
-    const next = saveConfig({
-      client_id: data.client_id || undefined,
-      client_secret: data.client_secret || undefined,
-      quota_project_id: data.quota_project_id !== undefined ? data.quota_project_id : undefined,
-    });
-    return { ok: true, quota_project_id: next.quota_project_id, has_client_id: Boolean(next.client_id) };
-  } catch (e) {
-    return { ok: false, error: `配置保存失败: ${e.message}` };
-  }
-});
-
-app.api('/api/auth/login', async () => {
-  try {
-    const { authUrl } = await startOAuthFlow();
-    return { ok: true, status: 'pending', auth_url: authUrl };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-
-app.api('/api/auth/logout', async () => {
-  queueState.running = false;
-  queueState.runId += 1;
-  stopPendingOAuthServer();
-  lastCcuInfo = null;
-  lastPermOrAuthError = false;
-  clearToken();
-  return { ok: true };
-});
-
-app.api('/api/overview', async (data = {}) => {
-  try {
-    return await getOverviewPayload({ manual: Boolean(data?.manual) });
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-
-app.api('/api/runtime/delete', async (data = {}) => {
-  try {
-    const raw = String(data.name || '').trim();
-    if (!raw) return { ok: false, error: '缺少实例名称' };
-    const name = raw.startsWith('runtimes/') ? raw : `runtimes/${raw}`;
-    await colabRequest('DELETE', `/v1beta/${name}`);
-    return { ok: true, deleted: name };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-
-app.api('/api/queue/start', async (data = {}) => {
-  try {
-    const token = await getValidAccessToken();
-    if (!token) return { ok: false, error: '请先登录 Google 账号' };
-
-    const interval = Math.max(15, Math.min(300, Number(data.interval || 30)));
-    const spec = {
-      variant: String(data.variant || 'DEFAULT'),
-      accelerator: String(data.accelerator || 'NONE'),
-      shape: String(data.shape || 'STANDARD'),
-    };
-
-    queueState.runId += 1;
-    const runId = queueState.runId;
-    queueState.running = true;
-    queueState.target = spec;
-    queueState.interval = interval;
-    queueState.attempts = 0;
-    queueState.last_error = '';
-    queueState.acquired_runtime = null;
-    queueState.status_text = '准备排队...';
-
-    runSniperLoop(spec, interval, runId).catch((e) => {
-      pushLog(`队列异常退出：${e.message}`, 'error');
-      queueState.running = false;
-    });
-
-    return { ok: true, queue: queueState };
-  } catch (e) {
-    return { ok: false, error: e.message };
-  }
-});
-
-app.api('/api/queue/stop', async () => {
-  if (queueState.running) {
-    queueState.running = false;
-    queueState.runId += 1;
-    queueState.status_text = '已手动停止';
-    pushLog('已手动停止排队。', 'info');
-  }
-  return { ok: true, queue: queueState };
-});
-
-app.api('/api/queue/status', async () => {
-  return { ok: true, queue: queueState };
-});
-
 // ==================== 原生右侧「概览」面板直接挂载 ====================
 
 const apiHandlers = {
@@ -1043,5 +925,52 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
     process.exit(0);
   });
 }
+
+// ==================== Sidecar 辅助面板：运行状态与检测更新 ====================
+
+const updater = createPluginUpdater({ pluginRoot: PLUGIN_ROOT, dataDir: DATA_DIR });
+const app = new SidecarApp();
+
+app.page('/', () => fs.readFileSync(INDEX_HTML_PATH, 'utf8'));
+
+app.api('/api/panel/status', async () => {
+  const info = updater.getInfo();
+  const health = stopNativeOverview.getHealth ? stopNativeOverview.getHealth() : { portFound: true, attachedCount: 0 };
+  const auth = await getStatusPayload();
+  return {
+    ok: true,
+    name: info.manifest.displayName,
+    version: info.manifest.version,
+    repository: info.manifest.repository,
+    releasesUrl: info.releasesUrl,
+    checkedAt: info.checkedAt,
+    cachedUpdate: info.cachedResult,
+    portFound: Boolean(health.portFound),
+    attachedCount: Number(health.attachedCount || 0),
+    authenticated: Boolean(auth.authenticated),
+  };
+});
+
+app.api('/api/update/check', async (data = {}) => {
+  return await updater.checkForUpdates({ manual: Boolean(data?.manual) });
+});
+
+app.api('/api/update/install', async () => {
+  return await updater.installUpdate();
+});
+
+app.api('/api/open-url', async (data = {}) => {
+  const raw = String(data?.url || '').trim();
+  const { repoSlug } = updater.getInfo();
+  try {
+    const u = new URL(raw);
+    const prefix = `/${repoSlug.owner}/${repoSlug.repo}`.toLowerCase();
+    if (u.protocol === 'https:' && u.hostname === 'github.com' && u.pathname.toLowerCase().startsWith(prefix)) {
+      openExternalUrl(u.toString());
+      return { ok: true };
+    }
+  } catch {}
+  return { ok: false, error: '仅允许打开插件官方 GitHub 页面' };
+});
 
 app.run();
