@@ -8,24 +8,42 @@
   <style>
     :root {
       color-scheme: light dark;
-      --ag-bg: var(--background, #09090b);
-      --ag-card: var(--card, rgba(127, 127, 127, 0.06));
-      --ag-secondary: var(--secondary, rgba(127, 127, 127, 0.14));
-      --ag-border: var(--border, rgba(127, 127, 127, 0.22));
-      --ag-fg: var(--foreground, #f4f4f6);
-      --ag-muted: var(--muted-foreground, #8b8b94);
-      --ag-primary: var(--primary, #2563eb);
+      --ag-bg: var(--background, #0c0d10);
+      --ag-fg: var(--foreground, #f3f4f6);
+      --ag-muted: var(--muted-foreground, #8e929b);
+      --ag-border: var(--border, rgba(255, 255, 255, 0.09));
+      --ag-surface: color-mix(in srgb, var(--ag-fg) 3.5%, transparent);
+      --ag-surface-hover: color-mix(in srgb, var(--ag-fg) 6.5%, transparent);
+      --ag-surface-strong: color-mix(in srgb, var(--ag-fg) 7.5%, transparent);
+      --ag-primary: var(--primary, #3b82f6);
       --ag-primary-fg: var(--primary-foreground, #ffffff);
-      --ag-green: #34d399;
-      --ag-amber: #fbbf24;
-      --ag-red: #f87171;
+      --ag-green: #22c55e;
+      --ag-green-soft: rgba(34, 197, 94, 0.14);
+      --ag-green-text: #4ade80;
+      --ag-amber: #f59e0b;
+      --ag-amber-soft: rgba(245, 158, 11, 0.14);
+      --ag-amber-text: #fbbf24;
+      --ag-red: #ef4444;
+      --ag-red-soft: rgba(239, 68, 68, 0.13);
+      --ag-red-text: #f87171;
+      --radius-lg: 12px;
+      --radius-md: 9px;
+      --radius-sm: 7px;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root {
+        --ag-green-text: #15803d;
+        --ag-amber-text: #b45309;
+        --ag-red-text: #dc2626;
+      }
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     [hidden] { display: none !important; }
 
     body {
-      padding: 12px;
+      padding: 10px 12px 16px;
       background: var(--ag-bg);
       color: var(--ag-fg);
       font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
@@ -35,16 +53,402 @@
     .app {
       display: flex;
       flex-direction: column;
-      gap: 10px;
-      max-width: 680px;
+      gap: 12px;
+      max-width: 640px;
       margin: 0 auto;
     }
 
-    .card {
-      border: 1px solid var(--ag-border);
-      background: var(--ag-card);
-      border-radius: 10px;
-      padding: 11px 12px;
+    /* ==================== 顶部极简工具栏 ==================== */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 28px;
+      padding: 0 2px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ag-muted);
+      flex-shrink: 0;
+      transition: background 180ms ease, box-shadow 180ms ease;
+    }
+    .status-dot.online {
+      background: var(--ag-green);
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18);
+    }
+    .status-dot.queuing {
+      background: var(--ag-amber);
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+      animation: pulse-amber 1.6s ease-in-out infinite;
+    }
+    .status-dot.error {
+      background: var(--ag-red);
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
+    }
+
+    @keyframes pulse-amber {
+      0%, 100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.16); }
+      50% { box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.28); }
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .status-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ag-fg);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ver-chip {
+      font-size: 10.5px;
+      color: var(--ag-muted);
+      font-variant-numeric: tabular-nums;
+      opacity: 0.78;
+    }
+
+    .toast-pill {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ag-green-text);
+      background: var(--ag-green-soft);
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      flex: none;
+    }
+
+    .icon-btn {
+      position: relative;
+      appearance: none;
+      width: 28px;
+      height: 28px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ag-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .icon-btn:hover:not(:disabled) {
+      background: var(--ag-surface-hover);
+      color: var(--ag-fg);
+    }
+    .icon-btn.active {
+      background: var(--ag-surface-strong);
+      border-color: var(--ag-border);
+      color: var(--ag-fg);
+    }
+    .icon-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .icon-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.85;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .icon-btn.spinning svg {
+      animation: spin 0.85s linear infinite;
+    }
+
+    .notify-dot {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ag-green);
+      box-shadow: 0 0 0 1.5px var(--ag-bg);
+    }
+
+    /* ==================== 提示横幅 ==================== */
+    .banner {
+      padding: 9px 11px;
+      border-radius: var(--radius-md);
+      font-size: 11.5px;
+      line-height: 1.5;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      word-break: break-word;
+    }
+    .banner.warn {
+      background: var(--ag-amber-soft);
+      border: 1px solid rgba(245, 158, 11, 0.24);
+      color: var(--ag-amber-text);
+    }
+    .banner.err {
+      background: var(--ag-red-soft);
+      border: 1px solid rgba(239, 68, 68, 0.24);
+      color: var(--ag-red-text);
+    }
+
+    /* ==================== 核心余额 Hero 卡片 ==================== */
+    .surface {
+      border-radius: var(--radius-lg);
+      background: var(--ag-surface);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 85%, transparent);
+      overflow: hidden;
+    }
+
+    .hero-main {
+      padding: 13px 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--ag-muted);
+      letter-spacing: 0.01em;
+    }
+
+    .tier-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 20px;
+      padding: 0 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      background: var(--ag-surface-strong);
+      color: var(--ag-muted);
+    }
+    .tier-badge[data-tone="pro"] {
+      background: var(--ag-amber-soft);
+      color: var(--ag-amber-text);
+    }
+    .tier-badge[data-tone="proplus"] {
+      background: var(--ag-green-soft);
+      color: var(--ag-green-text);
+    }
+
+    .hero-metric-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .hero-value {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .hero-number {
+      font-size: 26px;
+      font-weight: 650;
+      line-height: 1.1;
+      letter-spacing: -0.025em;
+      color: var(--ag-fg);
+    }
+    .hero-number.warn {
+      color: var(--ag-amber-text);
+    }
+    .hero-number.muted-val {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--ag-muted);
+    }
+
+    .hero-unit {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ag-muted);
+    }
+
+    .hero-sub {
+      font-size: 11px;
+      color: var(--ag-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 快捷开关条 */
+    .switch-strip {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      border-top: 1px solid color-mix(in srgb, var(--ag-border) 75%, transparent);
+    }
+
+    .switch-cell {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      background: transparent;
+      border: 0;
+      color: inherit;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: background 120ms ease;
+      min-width: 0;
+    }
+    .switch-cell + .switch-cell {
+      border-left: 1px solid color-mix(in srgb, var(--ag-border) 75%, transparent);
+    }
+    .switch-cell:hover:not(:disabled) {
+      background: var(--ag-surface-hover);
+    }
+    .switch-cell:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    .switch-cell.single {
+      grid-column: 1 / -1;
+      border-left: 0;
+    }
+
+    .switch-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+    }
+    .switch-title {
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--ag-fg);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .switch-desc {
+      font-size: 10.5px;
+      color: var(--ag-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .switch-desc.warn {
+      color: var(--ag-amber-text);
+    }
+
+    .toggle-track {
+      position: relative;
+      width: 30px;
+      height: 17px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--ag-fg) 18%, transparent);
+      flex-shrink: 0;
+      transition: background 160ms ease;
+    }
+    .toggle-track::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+      transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .switch-cell[aria-checked="true"] .toggle-track {
+      background: var(--ag-green);
+    }
+    .switch-cell[aria-checked="true"] .toggle-track::after {
+      transform: translateX(13px);
+    }
+    .switch-cell[data-mode="pending_restart"] .toggle-track {
+      background: var(--ag-amber);
+    }
+    .switch-cell[data-mode="pending_restart"] .toggle-track::after {
+      transform: translateX(13px);
+    }
+
+    /* ==================== 区块标题与通用布局 ==================== */
+    .section {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 0 2px;
+    }
+
+    .section-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ag-muted);
+      letter-spacing: 0.01em;
+    }
+
+    .count-tag {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: var(--ag-muted);
+      background: var(--ag-surface-strong);
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+    }
+    .count-tag.ok {
+      background: var(--ag-green-soft);
+      color: var(--ag-green-text);
+    }
+    .count-tag.warn {
+      background: var(--ag-amber-soft);
+      color: var(--ag-amber-text);
+    }
+
+    /* ==================== 抽屉卡片（配置 / 更新 / 登录） ==================== */
+    .drawer {
+      padding: 12px 13px;
       display: flex;
       flex-direction: column;
       gap: 9px;
@@ -73,97 +477,19 @@
       flex: none;
     }
 
-    .title-main {
-      font-size: 13px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-    }
-
-    .ver-tag {
-      font-size: 10.5px;
-      color: var(--ag-muted);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .sec-title {
-      font-size: 11.5px;
-      font-weight: 600;
-      color: var(--ag-muted);
-      letter-spacing: 0.01em;
-    }
-
     .muted {
-      color: var(--ag-muted);
       font-size: 11.5px;
-    }
-
-    .dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--ag-muted);
-      flex-shrink: 0;
-    }
-    .dot.online {
-      background: var(--ag-green);
-      box-shadow: 0 0 6px rgba(52, 211, 153, 0.5);
-    }
-    .dot.queuing {
-      background: var(--ag-amber);
-      box-shadow: 0 0 6px rgba(251, 191, 36, 0.55);
-    }
-    .dot.error {
-      background: var(--ag-red);
-      box-shadow: 0 0 6px rgba(248, 113, 113, 0.5);
-    }
-
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      height: 21px;
-      padding: 0 7px;
-      border-radius: 6px;
-      font-size: 11px;
-      font-weight: 500;
-      background: color-mix(in srgb, var(--ag-secondary) 90%, transparent);
-      color: var(--ag-fg);
-      white-space: nowrap;
-      font-variant-numeric: tabular-nums;
-    }
-    .pill[data-tone="pro"] {
-      background: rgba(251, 191, 36, 0.16);
-      color: var(--ag-amber);
-    }
-    .pill[data-tone="proplus"],
-    .pill[data-tone="success"] {
-      background: rgba(52, 211, 153, 0.16);
-      color: var(--ag-green);
-    }
-    .pill[data-tone="cu"],
-    .pill[data-tone="active"] {
-      background: color-mix(in srgb, var(--ag-primary) 16%, transparent);
-      color: var(--ag-primary);
-    }
-    .pill[data-tone="cu-warn"],
-    .pill[data-tone="warning"] {
-      background: rgba(251, 191, 36, 0.16);
-      color: var(--ag-amber);
-    }
-    .pill[data-tone="muted"] {
       color: var(--ag-muted);
-      font-weight: 400;
     }
 
+    /* ==================== 按钮体系 ==================== */
     .btn {
-      position: relative;
       appearance: none;
-      height: 25px;
-      min-width: 42px;
-      padding: 0 9px;
-      border-radius: 7px;
-      border: 1px solid color-mix(in srgb, var(--ag-border) 90%, transparent);
-      background: color-mix(in srgb, var(--ag-secondary) 75%, transparent);
+      height: 28px;
+      padding: 0 11px;
+      border-radius: var(--radius-sm);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 95%, transparent);
+      background: var(--ag-surface-strong);
       color: var(--ag-fg);
       font: inherit;
       font-size: 11.5px;
@@ -178,18 +504,26 @@
       transition: background 120ms ease, opacity 120ms ease, border-color 120ms ease;
     }
     .btn:hover:not(:disabled) {
-      background: var(--ag-secondary);
+      background: color-mix(in srgb, var(--ag-fg) 12%, transparent);
     }
     .btn:disabled {
-      opacity: 0.55;
+      opacity: 0.5;
       cursor: default;
     }
     .btn-sm {
-      height: 22px;
-      min-width: 36px;
-      padding: 0 7px;
+      height: 23px;
+      padding: 0 8px;
       font-size: 11px;
       border-radius: 6px;
+    }
+    .btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--ag-muted);
+    }
+    .btn-ghost:hover:not(:disabled) {
+      background: var(--ag-surface-hover);
+      color: var(--ag-fg);
     }
     .btn-primary {
       background: var(--ag-primary);
@@ -197,115 +531,124 @@
       border-color: transparent;
     }
     .btn-primary:hover:not(:disabled) {
-      opacity: 0.9;
       background: var(--ag-primary);
+      opacity: 0.9;
     }
     .btn-danger {
-      background: rgba(248, 113, 113, 0.14);
-      color: var(--ag-red);
-      border-color: rgba(248, 113, 113, 0.28);
+      background: var(--ag-red-soft);
+      color: var(--ag-red-text);
+      border-color: rgba(239, 68, 68, 0.22);
     }
     .btn-danger:hover:not(:disabled) {
-      background: rgba(248, 113, 113, 0.24);
-    }
-    .btn-active {
-      border-color: color-mix(in srgb, var(--ag-primary) 55%, transparent);
-      background: color-mix(in srgb, var(--ag-primary) 16%, transparent);
-      color: var(--ag-primary);
-    }
-    .btn-warn {
-      border-color: rgba(251, 191, 36, 0.35);
-      background: rgba(251, 191, 36, 0.14);
-      color: var(--ag-amber);
-    }
-    .btn-warn:hover:not(:disabled) {
-      background: rgba(251, 191, 36, 0.22);
+      background: rgba(239, 68, 68, 0.22);
     }
     .btn-full {
       width: 100%;
-      height: 31px;
-      font-size: 12px;
+      height: 34px;
+      font-size: 12.5px;
+      border-radius: var(--radius-md);
     }
 
-    .upd-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--ag-green);
-      display: inline-block;
-    }
-
-    .toast {
-      font-size: 11px;
-      color: var(--ag-green);
-      font-weight: 500;
-    }
-
-    .banner-err {
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: rgba(248, 113, 113, 0.12);
-      border: 1px solid rgba(248, 113, 113, 0.25);
-      color: var(--ag-red);
-      font-size: 11.5px;
-      line-height: 1.5;
+    /* ==================== 表单控件 ==================== */
+    .field {
       display: flex;
       flex-direction: column;
-      gap: 7px;
-      word-break: break-word;
+      gap: 4px;
     }
-
-    .banner-warn {
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: rgba(251, 191, 36, 0.12);
-      border: 1px solid rgba(251, 191, 36, 0.25);
-      color: var(--ag-amber);
-      font-size: 11.5px;
-      line-height: 1.5;
+    .field-label {
+      font-size: 11px;
+      color: var(--ag-muted);
     }
 
     .input, .select, .textarea {
       width: 100%;
-      border-radius: 7px;
-      border: 1px solid var(--ag-border);
-      background: color-mix(in srgb, var(--ag-secondary) 70%, transparent);
+      border-radius: var(--radius-sm);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 95%, transparent);
+      background: color-mix(in srgb, var(--ag-bg) 55%, var(--ag-surface));
       color: var(--ag-fg);
       font: inherit;
-      font-size: 11.5px;
-      padding: 6px 8px;
+      font-size: 12px;
+      padding: 7px 9px;
       outline: none;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
     }
     .input:focus, .select:focus, .textarea:focus {
       border-color: var(--ag-primary);
-      box-shadow: 0 0 0 1px color-mix(in srgb, var(--ag-primary) 45%, transparent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--ag-primary) 22%, transparent);
+    }
+    .select {
+      height: 32px;
+      padding: 0 9px;
+      cursor: pointer;
     }
     .select option {
-      background: var(--background, #121216);
-      color: var(--foreground, #f4f4f6);
+      background: var(--background, #14151a);
+      color: var(--foreground, #f3f4f6);
     }
     .textarea {
-      min-height: 66px;
+      min-height: 70px;
       resize: vertical;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 11px;
-      line-height: 1.4;
+      line-height: 1.45;
     }
 
-    .links-row {
+    .step-links {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       flex-wrap: wrap;
-      font-size: 11px;
+    }
+    .step-chip {
+      font-size: 10.5px;
+      color: var(--ag-muted);
+      background: var(--ag-surface-strong);
+      border-radius: 6px;
+      padding: 3px 7px;
+      text-decoration: none;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .step-chip:hover {
+      background: color-mix(in srgb, var(--ag-primary) 16%, transparent);
+      color: var(--ag-fg);
+    }
+
+    /* ==================== 实例列表与资源条 ==================== */
+    .empty-state {
+      padding: 16px 14px;
+      display: flex;
+      align-items: center;
+      gap: 11px;
       color: var(--ag-muted);
     }
-    .links-row a {
-      color: var(--ag-primary);
-      text-decoration: none;
+    .empty-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-md);
+      background: var(--ag-surface-strong);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      color: var(--ag-muted);
     }
-    .links-row a:hover {
-      text-decoration: underline;
+    .empty-icon svg {
+      width: 16px;
+      height: 16px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.7;
+    }
+    .empty-title {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ag-fg);
+      opacity: 0.85;
+    }
+    .empty-sub {
+      font-size: 11px;
+      color: var(--ag-muted);
+      margin-top: 1px;
     }
 
     .rt-list {
@@ -314,51 +657,79 @@
       gap: 8px;
     }
 
-    .rt-item {
+    .rt-card {
+      padding: 11px 12px;
       display: flex;
       flex-direction: column;
-      gap: 7px;
-      padding: 8px 9px;
-      border-radius: 8px;
-      background: color-mix(in srgb, var(--ag-secondary) 55%, transparent);
-      border: 1px solid color-mix(in srgb, var(--ag-border) 75%, transparent);
+      gap: 9px;
     }
 
-    .res-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 6px;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .res-pill {
-      position: relative;
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      height: 24px;
-      padding: 0 8px;
-      border-radius: 6px;
-      font-size: 11px;
-      white-space: nowrap;
-      background: color-mix(in srgb, var(--ag-secondary) 92%, transparent);
+    .rt-name {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
       color: var(--ag-fg);
     }
 
-    .res-bar {
-      position: absolute;
-      left: 0;
-      bottom: 0;
-      height: 2.5px;
+    .rt-chip {
+      font-size: 10.5px;
+      color: var(--ag-muted);
+      background: var(--ag-surface-strong);
+      padding: 1px 6px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+
+    .meter-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .meter {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 7px 8px;
+      border-radius: var(--radius-sm);
+      background: color-mix(in srgb, var(--ag-bg) 42%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 60%, transparent);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .meter-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      font-size: 11px;
+    }
+    .meter-label {
+      color: var(--ag-muted);
+      font-size: 10.5px;
+    }
+    .meter-val {
+      color: var(--ag-fg);
+      font-weight: 500;
+      font-size: 11px;
+    }
+
+    .meter-track {
+      height: 4px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--ag-fg) 10%, transparent);
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      border-radius: 999px;
       background: var(--ag-primary);
       transition: width 220ms ease;
     }
-    .res-pill[data-tone="warning"] .res-bar { background: var(--ag-amber); }
-    .res-pill[data-tone="critical"] .res-bar { background: var(--ag-red); }
+    .meter[data-tone="warning"] .meter-fill { background: var(--ag-amber); }
+    .meter[data-tone="critical"] .meter-fill { background: var(--ag-red); }
 
-    .meta-row {
+    .rt-meta {
       display: flex;
       align-items: center;
       gap: 6px;
@@ -366,17 +737,69 @@
       font-size: 11px;
       color: var(--ag-muted);
       font-variant-numeric: tabular-nums;
+      padding-top: 2px;
+      border-top: 1px solid color-mix(in srgb, var(--ag-border) 55%, transparent);
+    }
+
+    /* ==================== 排队抢算力 ==================== */
+    .queue-body {
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .queue-controls {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .interval-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 30px;
+      padding: 0 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 95%, transparent);
+      background: color-mix(in srgb, var(--ag-bg) 55%, var(--ag-surface));
+      font-size: 11.5px;
+      color: var(--ag-muted);
+      flex: none;
+    }
+    .interval-box input {
+      width: 36px;
+      border: 0;
+      background: transparent;
+      color: var(--ag-fg);
+      font: inherit;
+      font-weight: 500;
+      text-align: center;
+      outline: none;
+      font-variant-numeric: tabular-nums;
+    }
+    .interval-box input::-webkit-inner-spin-button,
+    .interval-box input::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    .queue-cta {
+      flex: 1;
+      height: 30px;
     }
 
     .queue-logs {
       display: flex;
       flex-direction: column;
       gap: 3px;
-      max-height: 112px;
+      max-height: 120px;
       overflow-y: auto;
-      padding: 6px 8px;
-      border-radius: 7px;
-      background: color-mix(in srgb, var(--ag-secondary) 50%, transparent);
+      padding: 7px 9px;
+      border-radius: var(--radius-sm);
+      background: color-mix(in srgb, var(--ag-bg) 55%, transparent);
       border: 1px solid color-mix(in srgb, var(--ag-border) 65%, transparent);
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: 10.5px;
@@ -387,140 +810,305 @@
       color: var(--ag-muted);
       word-break: break-word;
     }
-    .log-line[data-level="success"] { color: var(--ag-green); }
-    .log-line[data-level="warn"] { color: var(--ag-amber); }
-    .log-line[data-level="error"] { color: var(--ag-red); }
+    .log-line[data-level="success"] { color: var(--ag-green-text); }
+    .log-line[data-level="warn"] { color: var(--ag-amber-text); }
+    .log-line[data-level="error"] { color: var(--ag-red-text); }
 
-    .update-notes {
-      padding: 8px 10px;
-      border-radius: 7px;
-      background: color-mix(in srgb, var(--ag-secondary) 65%, transparent);
-      color: var(--ag-muted);
-      font: 11px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-      max-height: 150px;
-      overflow-y: auto;
+    /* ==================== 底部检测更新与热更新栏 ==================== */
+    .update-footer {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
     }
 
-    .meta-feedback {
+    .update-feedback {
       font-size: 11px;
       color: var(--ag-muted);
       line-height: 1.45;
       font-variant-numeric: tabular-nums;
     }
-    .meta-feedback.available { color: var(--ag-green); font-weight: 500; }
-    .meta-feedback.error { color: var(--ag-red); }
+    .update-feedback.available { color: var(--ag-green-text); font-weight: 500; }
+    .update-feedback.error { color: var(--ag-red-text); }
+
+    .update-notes {
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: color-mix(in srgb, var(--ag-bg) 50%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 65%, transparent);
+      color: var(--ag-muted);
+      font: 11px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      max-height: 140px;
+      overflow-y: auto;
+    }
+
+    /* ==================== 底部保活说明 ==================== */
+    .guide-card {
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .guide-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 11px;
+      line-height: 1.5;
+      color: var(--ag-muted);
+    }
+
+    .guide-list li {
+      position: relative;
+      padding-left: 11px;
+    }
+
+    .guide-list li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 6px;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: color-mix(in srgb, var(--ag-fg) 32%, transparent);
+    }
+
+    .guide-list strong {
+      color: var(--ag-fg);
+      font-weight: 500;
+    }
+
+    .guide-list code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: var(--ag-surface-strong);
+      color: var(--ag-fg);
+    }
+
+    .guide-stats {
+      font-size: 10.5px;
+      color: var(--ag-muted);
+      font-variant-numeric: tabular-nums;
+      opacity: 0.85;
+    }
+
+    /* ==================== 独立设置子视图 ==================== */
+    .subview-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 28px;
+    }
+
+    .back-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ag-fg);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 6px 4px 2px;
+      border-radius: var(--radius-sm);
+      transition: background 120ms ease;
+    }
+    .back-btn:hover {
+      background: var(--ag-surface-hover);
+    }
+    .back-btn svg {
+      width: 14px;
+      height: 14px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
   </style>
 </head>
 <body>
-  <div class="app">
-    <!-- 顶部账号与状态卡片 -->
-    <section class="card" id="headerCard">
-      <div class="row">
-        <div class="row-left">
-          <span class="dot" id="statusDot"></span>
-          <span class="title-main" id="pluginTitle">Colab 算力面板</span>
-          <span class="ver-tag" id="pluginVersion"></span>
+  <!-- 主面板视图 -->
+  <div class="app" id="mainView">
+    <!-- 顶部极简状态与图标工具栏 -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="status-dot" id="statusDot"></span>
+        <span class="status-label" id="statusLabel">正在连接...</span>
+        <span class="ver-chip" id="pluginVersion"></span>
+        <span class="toast-pill" id="toastEl" hidden></span>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="icon-btn" id="refreshBtn" title="刷新算力与实例状态" disabled>
+          <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="settingsToggleBtn" title="进入 OAuth 凭证配置">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 告警与错误提示 -->
+    <div class="banner warn" id="disconnectBanner" hidden></div>
+    <div class="banner warn" id="overviewEmbedHint" hidden></div>
+    <div class="banner err" id="errorBanner" hidden></div>
+
+    <!-- 核心 Hero 余额与开关面板 -->
+    <section class="surface" id="heroCard">
+      <div class="hero-main" id="heroAuthBody" hidden>
+        <div class="hero-top">
+          <span class="eyebrow">可用计算单元</span>
+          <span class="tier-badge" id="tierBadge">PRO</span>
         </div>
-        <div class="row-actions">
-          <button type="button" class="btn btn-sm" id="refreshBtn" disabled>刷新</button>
-          <button type="button" class="btn btn-sm" id="settingsToggleBtn">配置</button>
-          <button type="button" class="btn btn-sm" id="updateToggleBtn">更新<span class="upd-dot" id="updateDot" hidden></span></button>
+        <div class="hero-metric-row">
+          <div class="hero-value" id="cuHeroValue">
+            <span class="hero-number" id="cuNumber">--</span>
+            <span class="hero-unit" id="cuUnit">CU</span>
+          </div>
+          <span class="hero-sub" id="cuSubText"></span>
         </div>
       </div>
 
-      <div class="row" id="accountStatusRow" style="flex-wrap:wrap;">
-        <div class="row-left" id="accountBadges">
-          <span class="muted">正在连接后台服务...</span>
+      <div class="drawer" id="heroGuestBody" hidden>
+        <div class="muted" id="guestDesc">请先配置 OAuth 凭证并登录 Google 账号以连接 Colab。</div>
+        <button type="button" class="btn btn-primary btn-full" id="loginBtn" disabled>使用 Google 账号登录</button>
+        <button type="button" class="btn btn-full" id="guestConfigBtn" hidden>前往配置 OAuth 凭证</button>
+        <div class="row" id="authUrlRow" hidden>
+          <span class="muted">浏览器未自动弹出？</span>
+          <button type="button" class="btn btn-sm" id="copyAuthUrlBtn">复制授权链接</button>
         </div>
-        <div class="row-actions">
-          <span class="toast" id="toastEl" hidden></span>
-          <button type="button" class="btn btn-sm" id="overviewEmbedBtn" hidden title="一键为 Antigravity 快捷方式添加/移除调试参数，控制右侧「概览」嵌入">概览嵌入: 关</button>
-        </div>
       </div>
 
-      <div class="banner-warn" id="overviewEmbedHint" hidden></div>
-      <div class="banner-warn" id="disconnectBanner" hidden></div>
-      <div class="banner-err" id="errorBanner" hidden></div>
-    </section>
-
-    <!-- OAuth 凭证配置抽屉 -->
-    <section class="card" id="settingsCard" hidden>
-      <div class="row">
-        <span class="sec-title" id="oauthCredLabel">OAuth 凭证 (未配置)</span>
-        <button type="button" class="btn btn-sm btn-danger" id="logoutBtn" hidden>退出登录</button>
-      </div>
-      <div class="links-row">
-        <span>申请直达:</span>
-        <a href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" data-external-url="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com">1.启用API</a>
-        <span>·</span>
-        <a href="https://console.cloud.google.com/auth/audience" data-external-url="https://console.cloud.google.com/auth/audience">2.测试用户</a>
-        <span>·</span>
-        <a href="https://console.cloud.google.com/auth/scopes" data-external-url="https://console.cloud.google.com/auth/scopes">3.权限范围</a>
-        <span>·</span>
-        <a href="https://console.cloud.google.com/apis/credentials/oauthclient" data-external-url="https://console.cloud.google.com/apis/credentials/oauthclient">4.桌面凭证</a>
-      </div>
-      <textarea class="textarea" id="secretJsonInput" placeholder="粘贴从 Google Cloud 下载的桌面端 client_secret.json 全文"></textarea>
-      <input class="input" id="projectIdInput" type="text" placeholder="Quota Project ID (可选)" />
-      <div class="row" style="justify-content:flex-end;">
-        <button type="button" class="btn btn-primary" id="saveConfigBtn">保存配置</button>
-      </div>
-    </section>
-
-    <!-- 插件更新抽屉 -->
-    <section class="card" id="updateCard" hidden>
-      <div class="row">
-        <span class="sec-title">插件版本与更新</span>
-        <button type="button" class="btn btn-sm" id="closeUpdateBtn">收起</button>
-      </div>
-      <div class="row-left" style="gap:6px;">
-        <button type="button" class="btn btn-sm" id="checkUpdateBtn">检查插件更新</button>
-        <button type="button" class="btn btn-sm btn-primary" id="installUpdateBtn" hidden>立即更新</button>
-        <a class="btn btn-sm" id="releaseLink" href="https://github.com/cyscjl/agy-colab-panel/releases" data-external-url="https://github.com/cyscjl/agy-colab-panel/releases">打开下载页</a>
-      </div>
-      <div class="meta-feedback" id="updateFeedback">点击上方按钮可检测 GitHub 最新发行版。</div>
-      <pre class="update-notes" id="updateNotes" hidden></pre>
-    </section>
-
-    <!-- 未登录卡片 -->
-    <section class="card" id="loginCard" hidden>
-      <button type="button" class="btn btn-primary btn-full" id="loginBtn" disabled>使用 Google 账号登录</button>
-      <div class="row" id="authUrlRow" hidden>
-        <span class="muted">浏览器未弹出？</span>
-        <button type="button" class="btn btn-sm" id="copyAuthUrlBtn">复制授权链接</button>
+      <div class="switch-strip" id="switchStrip">
+        <button type="button" class="switch-cell" id="keepAliveSwitch" role="switch" aria-checked="true" hidden>
+          <span class="switch-meta">
+            <span class="switch-title">后台保活</span>
+            <span class="switch-desc" id="keepAliveDesc">每 4m 后台心跳</span>
+          </span>
+          <span class="toggle-track"></span>
+        </button>
+        <button type="button" class="switch-cell" id="overviewEmbedSwitch" role="switch" aria-checked="false" hidden>
+          <span class="switch-meta">
+            <span class="switch-title">概览嵌入</span>
+            <span class="switch-desc" id="overviewEmbedDesc">未启用</span>
+          </span>
+          <span class="toggle-track"></span>
+        </button>
       </div>
     </section>
 
-    <!-- 运行中实例卡片 -->
-    <section class="card" id="runtimesCard" hidden>
-      <div class="row">
-        <div class="row-left">
-          <span class="sec-title">运行中实例</span>
-          <span class="pill" data-tone="muted" id="rtCountPill">0 台</span>
-        </div>
-        <button type="button" class="btn btn-sm" id="keepAliveToggleBtn" title="自动检测空闲实例并保活续期">自动保活: 开</button>
+    <!-- 运行中实例 -->
+    <section class="section" id="runtimesSection" hidden>
+      <div class="section-head">
+        <span class="section-title">运行中实例 <span class="count-tag" id="rtCountPill">0</span></span>
       </div>
       <div class="rt-list" id="runtimesList"></div>
     </section>
 
-    <!-- 排队抢算力卡片 -->
-    <section class="card" id="queueCard" hidden>
-      <div class="row">
-        <span class="sec-title">排队抢算力</span>
-        <span class="pill" data-tone="muted" id="queueBadgePill">空闲</span>
+    <!-- 排队抢算力 -->
+    <section class="section" id="queueSection" hidden>
+      <div class="section-head">
+        <span class="section-title">排队抢算力</span>
+        <span class="count-tag" id="queueBadgePill">空闲</span>
       </div>
-      <div class="row" style="gap:6px;">
-        <select class="select" id="specSelect" style="flex:1;min-width:0;"></select>
-        <input class="input" id="intervalInput" type="number" min="15" max="300" value="30" title="轮询间隔(秒)" style="width:54px;text-align:center;flex:none;" />
-        <button type="button" class="btn btn-primary" id="queueActionBtn" style="flex:none;">抢算力</button>
-      </div>
-      <div id="queueStatusBox" hidden style="display:flex;flex-direction:column;gap:6px;">
-        <div class="row muted" style="font-size:11px;">
-          <span id="queueStatusText" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">空闲</span>
-          <span id="queueAttemptsText" style="flex:none;">#0</span>
+      <div class="surface queue-body">
+        <select class="select" id="specSelect"></select>
+        <div class="queue-controls">
+          <label class="interval-box" title="排队轮询间隔（15~300 秒）">
+            <span>间隔</span>
+            <input id="intervalInput" type="number" min="15" max="300" value="30" />
+            <span>秒</span>
+          </label>
+          <button type="button" class="btn btn-primary queue-cta" id="queueActionBtn">开始抢算力</button>
         </div>
-        <div class="queue-logs" id="queueLogsBox" hidden></div>
+        <div id="queueStatusBox" hidden style="display:flex;flex-direction:column;gap:6px;">
+          <div class="row muted" style="font-size:11px;">
+            <span id="queueStatusText" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">空闲</span>
+            <span id="queueAttemptsText" style="flex:none;font-variant-numeric:tabular-nums;">#0</span>
+          </div>
+          <div class="queue-logs" id="queueLogsBox" hidden></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 底部版本检测与一键热更新栏 -->
+    <section class="surface update-footer" id="updateCard">
+      <div class="row">
+        <div class="row-left">
+          <span class="section-title">版本与热更新</span>
+          <span class="count-tag" id="updateStatusTag" hidden>新版本</span>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="btn btn-sm" id="checkUpdateBtn">检测更新</button>
+          <button type="button" class="btn btn-sm btn-primary" id="installUpdateBtn" hidden>一键热更新</button>
+          <a class="btn btn-sm btn-ghost" id="releaseLink" href="https://github.com/cyscjl/agy-colab-panel/releases" data-external-url="https://github.com/cyscjl/agy-colab-panel/releases">下载页</a>
+        </div>
+      </div>
+      <div class="update-feedback" id="updateFeedback">正在同步插件版本状态...</div>
+      <pre class="update-notes" id="updateNotes" hidden></pre>
+    </section>
+
+    <!-- 底部后台保活、Token 刷新与 MCP 注入说明 -->
+    <section class="surface guide-card" id="keepAliveGuideCard">
+      <div class="row">
+        <div class="row-left">
+          <span class="section-title">运行机制与能力说明</span>
+          <span class="count-tag" id="mcpStatusTag" hidden>MCP 已注入</span>
+        </div>
+        <span class="guide-stats" id="keepAliveStatsText">每 4 分钟独立调度</span>
+      </div>
+      <ul class="guide-list">
+        <li><strong>独立后台保活</strong>：Sidecar 每 4 分钟巡检并向空闲内核发静默 WebSocket 心跳（重置约 90m 闲置释放倒计时），忙碌内核仅发状态探针不干扰训练；关闭本窗口或概览后仍持续生效。</li>
+        <li><strong>Token 自动续期</strong>：Google 签发的 OAuth 令牌与实例代理凭证均约 60m 失效，<strong>本插件后台进程</strong>会自动用 <code>refresh_token</code> 换新令牌并在巡检时拉取新代理凭证，避免 1 小时后因凭证过期导致监控、保活和抢算力中断；凭证轮换<strong>不会回收或重启云端实例</strong>，仅在 GCP 测试模式下 Refresh Token 约 7 天过期时需重新登录。</li>
+        <li><strong>内置 MCP 自动注入</strong>：插件自动向 Antigravity 注入 <code>agy-colab-panel-sniper</code>（7 个工具），AI 可直接查 CU 余额、排队抢算力、开关保活与释放实例，与本面板共享实时状态；搭配 Google 官方 Colab MCP 可直接在抢到的 GPU 上执行代码。</li>
+        <li><strong>时长与额度上限</strong>：保活仅防闲置断开，Colab 单次最长运行上限（Free 约 12h / Pro 约 24h）及 CU 耗尽仍会触发回收。</li>
+      </ul>
+    </section>
+  </div>
+
+  <!-- 独立 OAuth 设置子视图（切换展示，不向下挤压主界面） -->
+  <div class="app" id="settingsView" hidden>
+    <div class="subview-bar">
+      <button type="button" class="back-btn" id="closeSettingsBtn">
+        <svg viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
+        <span>返回面板</span>
+      </button>
+      <button type="button" class="btn btn-sm btn-danger" id="logoutBtn" hidden>退出登录</button>
+    </div>
+
+    <div class="banner err" id="settingsErrorBanner" hidden></div>
+
+    <section class="surface drawer" id="settingsCard">
+      <div class="row">
+        <span class="section-title" id="oauthCredLabel">OAuth 凭证（未配置）</span>
+      </div>
+      <div class="step-links">
+        <a class="step-chip" href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" data-external-url="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com">1. 启用 API</a>
+        <a class="step-chip" href="https://console.cloud.google.com/auth/audience" data-external-url="https://console.cloud.google.com/auth/audience">2. 测试用户</a>
+        <a class="step-chip" href="https://console.cloud.google.com/auth/scopes" data-external-url="https://console.cloud.google.com/auth/scopes">3. 权限范围</a>
+        <a class="step-chip" href="https://console.cloud.google.com/apis/credentials/oauthclient" data-external-url="https://console.cloud.google.com/apis/credentials/oauthclient">4. 桌面凭证</a>
+      </div>
+      <div class="field">
+        <label class="field-label" for="secretJsonInput">桌面端 OAuth JSON（client_secret.json）</label>
+        <textarea class="textarea" id="secretJsonInput" placeholder="粘贴从 Google Cloud 下载的桌面端 client_secret.json 全文"></textarea>
+      </div>
+      <div class="field">
+        <label class="field-label" for="projectIdInput">Quota Project ID（可选）</label>
+        <input class="input" id="projectIdInput" type="text" placeholder="留空则自动使用 JSON 中的 project_id" />
+      </div>
+      <div class="row" style="justify-content:flex-end;">
+        <button type="button" class="btn btn-primary" id="saveConfigBtn">保存并返回</button>
       </div>
     </section>
   </div>
@@ -532,41 +1120,55 @@
       const USD_PER_CU = 0.0999;
 
       const el = {
+        mainView: document.getElementById('mainView'),
+        settingsView: document.getElementById('settingsView'),
+        settingsErrorBanner: document.getElementById('settingsErrorBanner'),
         statusDot: document.getElementById('statusDot'),
-        pluginTitle: document.getElementById('pluginTitle'),
+        statusLabel: document.getElementById('statusLabel'),
         pluginVersion: document.getElementById('pluginVersion'),
+        toastEl: document.getElementById('toastEl'),
         refreshBtn: document.getElementById('refreshBtn'),
         settingsToggleBtn: document.getElementById('settingsToggleBtn'),
-        updateToggleBtn: document.getElementById('updateToggleBtn'),
-        updateDot: document.getElementById('updateDot'),
-        accountBadges: document.getElementById('accountBadges'),
-        toastEl: document.getElementById('toastEl'),
-        overviewEmbedBtn: document.getElementById('overviewEmbedBtn'),
-        overviewEmbedHint: document.getElementById('overviewEmbedHint'),
         disconnectBanner: document.getElementById('disconnectBanner'),
+        overviewEmbedHint: document.getElementById('overviewEmbedHint'),
         errorBanner: document.getElementById('errorBanner'),
         settingsCard: document.getElementById('settingsCard'),
+        closeSettingsBtn: document.getElementById('closeSettingsBtn'),
         oauthCredLabel: document.getElementById('oauthCredLabel'),
         logoutBtn: document.getElementById('logoutBtn'),
         secretJsonInput: document.getElementById('secretJsonInput'),
         projectIdInput: document.getElementById('projectIdInput'),
         saveConfigBtn: document.getElementById('saveConfigBtn'),
         updateCard: document.getElementById('updateCard'),
-        closeUpdateBtn: document.getElementById('closeUpdateBtn'),
+        updateStatusTag: document.getElementById('updateStatusTag'),
         checkUpdateBtn: document.getElementById('checkUpdateBtn'),
         installUpdateBtn: document.getElementById('installUpdateBtn'),
         releaseLink: document.getElementById('releaseLink'),
         updateFeedback: document.getElementById('updateFeedback'),
         updateNotes: document.getElementById('updateNotes'),
-        loginCard: document.getElementById('loginCard'),
+        mcpStatusTag: document.getElementById('mcpStatusTag'),
+        keepAliveStatsText: document.getElementById('keepAliveStatsText'),
+        heroAuthBody: document.getElementById('heroAuthBody'),
+        heroGuestBody: document.getElementById('heroGuestBody'),
+        guestDesc: document.getElementById('guestDesc'),
+        guestConfigBtn: document.getElementById('guestConfigBtn'),
+        tierBadge: document.getElementById('tierBadge'),
+        cuHeroValue: document.getElementById('cuHeroValue'),
+        cuNumber: document.getElementById('cuNumber'),
+        cuUnit: document.getElementById('cuUnit'),
+        cuSubText: document.getElementById('cuSubText'),
         loginBtn: document.getElementById('loginBtn'),
         authUrlRow: document.getElementById('authUrlRow'),
         copyAuthUrlBtn: document.getElementById('copyAuthUrlBtn'),
-        runtimesCard: document.getElementById('runtimesCard'),
+        switchStrip: document.getElementById('switchStrip'),
+        keepAliveSwitch: document.getElementById('keepAliveSwitch'),
+        keepAliveDesc: document.getElementById('keepAliveDesc'),
+        overviewEmbedSwitch: document.getElementById('overviewEmbedSwitch'),
+        overviewEmbedDesc: document.getElementById('overviewEmbedDesc'),
+        runtimesSection: document.getElementById('runtimesSection'),
         rtCountPill: document.getElementById('rtCountPill'),
-        keepAliveToggleBtn: document.getElementById('keepAliveToggleBtn'),
         runtimesList: document.getElementById('runtimesList'),
-        queueCard: document.getElementById('queueCard'),
+        queueSection: document.getElementById('queueSection'),
         queueBadgePill: document.getElementById('queueBadgePill'),
         specSelect: document.getElementById('specSelect'),
         intervalInput: document.getElementById('intervalInput'),
@@ -578,7 +1180,6 @@
       };
 
       const state = {
-        pluginName: 'Colab 算力面板',
         version: '',
         releasesUrl: 'https://github.com/cyscjl/agy-colab-panel/releases',
         latestReleaseUrl: '',
@@ -603,6 +1204,9 @@
         runtimes: [],
         specs: [],
         keepAliveEnabled: true,
+        keepAliveStats: null,
+        keepAliveBusy: false,
+        settingsError: '',
         selectedSpecKey: (() => {
           try { return localStorage.getItem(STORAGE_SPEC_KEY) || ''; } catch { return ''; }
         })(),
@@ -623,6 +1227,7 @@
         overviewEmbed: null,
         overviewEmbedBusy: false,
         overviewEmbedMessage: '',
+        mcpBridge: null,
       };
 
       el.intervalInput.value = String(state.intervalSec);
@@ -795,49 +1400,33 @@
         return { cuPerHour, usdPerHour: cuPerHour * USD_PER_CU };
       }
 
-      function renderHeader() {
-        el.pluginTitle.textContent = state.pluginName;
+      function renderTopbar() {
         el.pluginVersion.textContent = state.version ? `v${state.version}` : '';
 
         if (state.failCount >= 2) {
-          el.statusDot.className = 'dot error';
+          el.statusDot.className = 'status-dot error';
+          el.statusLabel.textContent = '连接中断';
+        } else if (!state.connected) {
+          el.statusDot.className = 'status-dot';
+          el.statusLabel.textContent = '正在连接...';
         } else if (state.queue?.running) {
-          el.statusDot.className = 'dot queuing';
+          el.statusDot.className = 'status-dot queuing';
+          el.statusLabel.textContent = `排队抢算力 #${state.queue.attempts || 1}`;
         } else if (state.authenticated) {
-          el.statusDot.className = 'dot online';
+          el.statusDot.className = 'status-dot online';
+          el.statusLabel.textContent =
+            state.runtimes.length > 0 ? `${state.runtimes.length} 台实例运行中` : 'Colab 已连接';
+        } else if (state.loginState === 'pending') {
+          el.statusDot.className = 'status-dot queuing';
+          el.statusLabel.textContent = '等待浏览器授权...';
         } else {
-          el.statusDot.className = 'dot';
+          el.statusDot.className = 'status-dot';
+          el.statusLabel.textContent = state.hasClientId ? '未登录' : '待配置 OAuth';
         }
 
         el.refreshBtn.disabled = Boolean(state.loading || !state.authenticated);
-        el.refreshBtn.textContent = state.loading ? '同步中' : '刷新';
-        el.settingsToggleBtn.textContent = state.showSettings ? '收起' : '配置';
-        el.settingsToggleBtn.classList.toggle('btn-active', state.showSettings);
-        el.updateToggleBtn.classList.toggle('btn-active', state.showUpdate);
-        el.updateDot.hidden = !(state.latestUpdate && state.latestUpdate.status === 'available');
-
-        if (!state.connected && state.failCount === 0) {
-          el.accountBadges.innerHTML = '<span class="muted">正在连接后台服务...</span>';
-        } else if (state.authenticated) {
-          const tier = formatTier(state.subscription);
-          const ccu = state.ccuInfo;
-          let balanceHtml = '';
-          if (ccu?.ok && ccu.balance != null) {
-            const bal = Number(ccu.balance);
-            const balStr = bal >= 100 ? bal.toFixed(1) : bal.toFixed(2);
-            const rate = Number(ccu.hourly_rate || 0);
-            const etaPart = rate > 0 && bal > 0 ? ` · 预计还可用 ${(bal / rate).toFixed(1)}h` : '';
-            const tip = `剩余计算单元: ${bal.toFixed(2)} CU | 当前消耗速率: ${rate.toFixed(2)} CU/h${etaPart}${ccu.stale ? ' (缓存)' : ''}`;
-            balanceHtml = `<span class="pill" data-tone="${bal < 10 ? 'cu-warn' : 'cu'}" title="${escapeHtml(tip)}">剩余 ${escapeHtml(balStr)} CU</span>`;
-          } else if (ccu?.needs_reauth || !state.hasBalanceScope) {
-            balanceHtml = '<span class="muted" title="请退出后重新登录即可显示精确剩余 CU 余额">需重登查余额</span>';
-          } else if (ccu?.error) {
-            balanceHtml = `<span class="muted" title="${escapeHtml(ccu.error)}">余额未返回</span>`;
-          }
-          el.accountBadges.innerHTML = `<span class="pill" data-tone="${tier.tone}">${escapeHtml(tier.label)}</span>${balanceHtml}`;
-        } else {
-          el.accountBadges.innerHTML = `<span class="muted">${state.hasClientId ? '未登录 OAuth' : '需配置 OAuth 凭证'}</span>`;
-        }
+        el.refreshBtn.classList.toggle('spinning', state.loading);
+        el.settingsToggleBtn.classList.toggle('active', state.showSettings);
 
         if (state.failCount >= 2) {
           el.disconnectBanner.hidden = false;
@@ -847,13 +1436,11 @@
           el.disconnectBanner.hidden = true;
         }
 
-        renderOverviewEmbed();
-
         if (state.error) {
           el.errorBanner.hidden = false;
           const reauthButtons =
             state.authenticated && (state.needsReauth || state.loginState === 'pending')
-              ? `<div class="row" style="justify-content:flex-end;gap:5px;">
+              ? `<div class="row" style="justify-content:flex-end;gap:6px;">
                   ${state.authUrl && state.loginState === 'pending' ? '<button type="button" class="btn btn-sm" data-action="copy-auth-url">复制链接</button>' : ''}
                   <button type="button" class="btn btn-sm btn-primary" data-action="login" ${state.loginState === 'pending' ? 'disabled' : ''}>
                     ${state.loginState === 'pending' ? '等待浏览器授权...' : '重新授权'}
@@ -867,72 +1454,153 @@
         }
       }
 
-      function renderOverviewEmbed() {
-        const emb = state.overviewEmbed;
-        if (!emb) {
-          el.overviewEmbedBtn.hidden = true;
-          el.overviewEmbedHint.hidden = true;
-          return;
-        }
-        el.overviewEmbedBtn.hidden = false;
-        el.overviewEmbedBtn.disabled = state.overviewEmbedBusy;
-        el.overviewEmbedBtn.classList.remove('btn-active', 'btn-warn');
+      function renderHeroAndSwitches() {
+        el.heroAuthBody.hidden = !state.authenticated;
+        el.heroGuestBody.hidden = state.authenticated || !state.connected;
 
-        if (state.overviewEmbedBusy) {
-          el.overviewEmbedBtn.textContent = '概览嵌入: 处理中…';
-        } else if (emb.mode === 'active') {
-          el.overviewEmbedBtn.textContent = '概览嵌入: 开';
-          el.overviewEmbedBtn.classList.add('btn-active');
-          el.overviewEmbedBtn.title = '右侧「概览」面板已启用嵌入；点击关闭（仅清理本插件修改过的快捷方式，不影响外部配置）';
-        } else if (emb.mode === 'pending_restart') {
-          el.overviewEmbedBtn.textContent = '概览嵌入: 待重启';
-          el.overviewEmbedBtn.classList.add('btn-warn');
-          el.overviewEmbedBtn.title = '快捷方式已添加 --remote-debugging-port=0，重启 Antigravity 后生效；点击可关闭并撤销';
-        } else {
-          el.overviewEmbedBtn.textContent = '概览嵌入: 关';
-          el.overviewEmbedBtn.title = '一键为 Antigravity 快捷方式添加调试参数并开启右侧「概览」嵌入（不依赖 powertools）';
+        if (state.authenticated) {
+          const tier = formatTier(state.subscription);
+          el.tierBadge.textContent = tier.label;
+          el.tierBadge.setAttribute('data-tone', tier.tone);
+
+          const ccu = state.ccuInfo;
+          if (ccu?.ok && ccu.balance != null) {
+            const bal = Number(ccu.balance);
+            const balStr = bal >= 100 ? bal.toFixed(1) : bal.toFixed(2);
+            const rate = Number(ccu.hourly_rate || 0);
+            el.cuNumber.textContent = balStr;
+            el.cuNumber.className = `hero-number${bal < 10 ? ' warn' : ''}`;
+            el.cuUnit.hidden = false;
+            const etaText = rate > 0 && bal > 0 ? `约可用 ${(bal / rate).toFixed(1)}h` : '';
+            const rateText = rate > 0 ? `${rate.toFixed(2)} CU/h` : '当前无消耗';
+            el.cuSubText.textContent = etaText ? `${rateText} · ${etaText}` : rateText;
+            el.cuHeroValue.title = `精确余额: ${bal.toFixed(2)} CU | 消耗速率: ${rate.toFixed(2)} CU/h${ccu.stale ? ' (缓存)' : ''}`;
+          } else if (ccu?.needs_reauth || !state.hasBalanceScope) {
+            el.cuNumber.textContent = '需重登查余额';
+            el.cuNumber.className = 'hero-number muted-val';
+            el.cuUnit.hidden = true;
+            el.cuSubText.textContent = '缺少 userinfo.email 权限';
+          } else {
+            el.cuNumber.textContent = '--';
+            el.cuNumber.className = 'hero-number muted-val';
+            el.cuUnit.hidden = false;
+            el.cuSubText.textContent = ccu?.error || '同步中';
+          }
+        } else if (state.connected) {
+          el.guestDesc.textContent = state.hasClientId
+            ? 'OAuth 凭证已就绪，登录 Google 账号后即可管理 Colab 算力。'
+            : '尚未配置 OAuth 凭证，点击下方按钮导入桌面端 client_secret.json。';
+          el.loginBtn.hidden = !state.hasClientId;
+          el.loginBtn.disabled = !state.hasClientId || state.loginState === 'pending';
+          el.loginBtn.textContent = state.loginState === 'pending' ? '等待浏览器授权...' : '使用 Google 账号登录';
+          el.guestConfigBtn.hidden = state.hasClientId;
+          el.authUrlRow.hidden = !state.authUrl;
+        }
+
+        // 双拨动开关条
+        const showKeepAlive = state.authenticated;
+        const emb = state.overviewEmbed;
+        const showEmbed = Boolean(emb);
+
+        el.keepAliveSwitch.hidden = !showKeepAlive;
+        el.overviewEmbedSwitch.hidden = !showEmbed;
+        el.switchStrip.hidden = !showKeepAlive && !showEmbed;
+        el.keepAliveSwitch.classList.toggle('single', showKeepAlive && !showEmbed);
+        el.overviewEmbedSwitch.classList.toggle('single', !showKeepAlive && showEmbed);
+
+        if (showKeepAlive) {
+          el.keepAliveSwitch.disabled = state.keepAliveBusy;
+          el.keepAliveSwitch.setAttribute('aria-checked', state.keepAliveEnabled ? 'true' : 'false');
+          el.keepAliveDesc.textContent = state.keepAliveBusy
+            ? '切换中...'
+            : state.keepAliveEnabled
+              ? '每 4m 后台心跳'
+              : '已暂停自动保活';
+        }
+
+        if (showEmbed) {
+          const isOn = emb.mode === 'active' || emb.mode === 'pending_restart';
+          el.overviewEmbedSwitch.disabled = state.overviewEmbedBusy;
+          el.overviewEmbedSwitch.setAttribute('aria-checked', isOn ? 'true' : 'false');
+          el.overviewEmbedSwitch.setAttribute('data-mode', emb.mode || 'off');
+          el.overviewEmbedDesc.classList.toggle('warn', emb.mode === 'pending_restart');
+
+          if (state.overviewEmbedBusy) {
+            el.overviewEmbedDesc.textContent = '配置中...';
+          } else if (emb.mode === 'active') {
+            el.overviewEmbedDesc.textContent = '已挂载右侧概览';
+            el.overviewEmbedSwitch.title = '右侧「概览」已启用嵌入；点击关闭（仅清理本插件修改过的快捷方式，不影响外部配置）';
+          } else if (emb.mode === 'pending_restart') {
+            el.overviewEmbedDesc.textContent = '待重启客户端';
+            el.overviewEmbedSwitch.title = '已写入 --remote-debugging-port=0，重启 Antigravity 后生效；点击可撤销';
+          } else {
+            el.overviewEmbedDesc.textContent = '一键写入启动参数';
+            el.overviewEmbedSwitch.title = '一键为 Antigravity 快捷方式添加调试参数并开启右侧「概览」嵌入（不依赖 powertools）';
+          }
         }
 
         const hint =
           state.overviewEmbedMessage ||
-          (emb.mode === 'pending_restart'
-            ? `已为 ${emb.patchedCount || 1} 个 Antigravity 快捷方式添加调试参数，重启客户端后右侧「概览」嵌入即自动生效（期间可直接在本窗口使用）。`
+          (emb?.mode === 'pending_restart'
+            ? `已为 ${emb.patchedCount || 1} 个 Antigravity 快捷方式添加调试参数，重启客户端后右侧「概览」即自动显示（期间可直接使用本窗口）。`
             : '');
         el.overviewEmbedHint.hidden = !hint;
         if (hint) el.overviewEmbedHint.textContent = hint;
+
+        const ks = state.keepAliveStats;
+        if (!state.keepAliveEnabled) {
+          el.keepAliveStatsText.textContent = '已暂停';
+        } else if (ks?.last_ok_at) {
+          el.keepAliveStatsText.textContent = `最近心跳 ${formatClockTime(ks.last_ok_at)} · 累计 ${ks.runs || 0} 次`;
+        } else {
+          el.keepAliveStatsText.textContent = '每 4 分钟独立调度';
+        }
+
+        if (state.mcpBridge) {
+          el.mcpStatusTag.hidden = false;
+          el.mcpStatusTag.className = `count-tag${state.mcpBridge.ready ? ' ok' : ''}`;
+          el.mcpStatusTag.textContent = state.mcpBridge.ready
+            ? `MCP 已注入 · ${state.mcpBridge.toolsCount || 7} 工具`
+            : 'MCP 待就绪';
+        } else {
+          el.mcpStatusTag.hidden = true;
+        }
       }
 
       function renderSettings() {
-        el.settingsCard.hidden = !state.showSettings;
-        el.oauthCredLabel.textContent = `OAuth 凭证 (${state.hasClientId ? state.clientIdPreview : '未配置'})`;
+        el.mainView.hidden = state.showSettings;
+        el.settingsView.hidden = !state.showSettings;
+        el.oauthCredLabel.textContent = `OAuth 凭证（${state.hasClientId ? state.clientIdPreview : '未配置'}）`;
         el.logoutBtn.hidden = !state.authenticated;
+        el.settingsErrorBanner.hidden = !state.settingsError;
+        if (state.settingsError) el.settingsErrorBanner.textContent = state.settingsError;
         if (document.activeElement !== el.projectIdInput && lastProjectIdSynced !== state.quotaProjectId) {
           el.projectIdInput.value = state.quotaProjectId || '';
           lastProjectIdSynced = state.quotaProjectId;
         }
       }
 
-      function renderLogin() {
-        el.loginCard.hidden = state.authenticated || !state.connected;
-        el.loginBtn.disabled = !state.hasClientId || state.loginState === 'pending';
-        el.loginBtn.textContent = state.loginState === 'pending' ? '等待浏览器授权...' : '使用 Google 账号登录';
-        el.authUrlRow.hidden = !state.authUrl;
-      }
-
       function renderRuntimes() {
-        el.runtimesCard.hidden = !state.authenticated;
+        el.runtimesSection.hidden = !state.authenticated;
         if (!state.authenticated) return;
 
         const tier = formatTier(state.subscription);
         const count = state.runtimes.length;
         el.rtCountPill.textContent = `${count} 台`;
-        el.rtCountPill.setAttribute('data-tone', count > 0 ? 'success' : 'muted');
-
-        el.keepAliveToggleBtn.textContent = `自动保活: ${state.keepAliveEnabled ? '开' : '关'}`;
-        el.keepAliveToggleBtn.classList.toggle('btn-active', state.keepAliveEnabled);
+        el.rtCountPill.className = `count-tag${count > 0 ? ' ok' : ''}`;
 
         if (count === 0) {
-          el.runtimesList.innerHTML = '<div class="muted" style="padding:2px 0;">当前无运行中实例，可在下方选择规格排队分配。</div>';
+          el.runtimesList.innerHTML = `
+            <div class="surface empty-state">
+              <span class="empty-icon">
+                <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
+              </span>
+              <div>
+                <div class="empty-title">暂无运行中实例</div>
+                <div class="empty-sub">在下方选择 GPU / CPU 规格即可排队分配</div>
+              </div>
+            </div>
+          `;
           return;
         }
 
@@ -981,15 +1649,17 @@
           const diskUsed = Number(disk?.usedBytes || 0);
           const diskPct = diskTotal > 0 ? Math.min(100, Math.round((diskUsed / diskTotal) * 100)) : null;
 
-          const resPills = [];
+          const meters = [];
           if (memPct != null) {
             const diskTip =
               diskTotal > 0 ? ` | 磁盘: ${formatGiB(diskUsed, 1)} / ${formatGiB(diskTotal, 0)} GB (${diskPct}%)` : '';
-            resPills.push(`
-              <div class="res-pill" data-tone="${toneForPct(memPct)}" title="系统内存 (RAM): ${formatGiB(memUsed, 2)} / ${formatGiB(memTotal, 1)} GB (${memPct}%)${escapeHtml(diskTip)}">
-                <span class="muted" style="font-size:10px;">RAM</span>
-                <span>${escapeHtml(formatGiB(memUsed, 1))}/${escapeHtml(formatGiB(memTotal, 0))}G</span>
-                <span class="res-bar" style="width:${memPct}%"></span>
+            meters.push(`
+              <div class="meter" data-tone="${toneForPct(memPct)}" title="系统内存 (RAM): ${formatGiB(memUsed, 2)} / ${formatGiB(memTotal, 1)} GB (${memPct}%)${escapeHtml(diskTip)}">
+                <div class="meter-top">
+                  <span class="meter-label">RAM</span>
+                  <span class="meter-val">${escapeHtml(formatGiB(memUsed, 1))}/${escapeHtml(formatGiB(memTotal, 0))}G</span>
+                </div>
+                <div class="meter-track"><div class="meter-fill" style="width:${memPct}%"></div></div>
               </div>
             `);
           }
@@ -997,19 +1667,23 @@
             const gpuName = gpu.name || accel;
             const utilLabel = gpuUtilPct != null ? ` · ${gpuUtilPct}%` : '';
             const barPct = Math.max(vramPct, gpuUtilPct || 0);
-            resPills.push(`
-              <div class="res-pill" data-tone="${toneForPct(barPct)}" title="${escapeHtml(gpuName)} 显存: ${formatGiB(vramUsed, 2)} / ${formatGiB(vramTotal, 1)} GB (${vramPct}%) | GPU 算力负载: ${gpuUtilPct ?? 0}%">
-                <span class="muted" style="font-size:10px;">GPU${escapeHtml(utilLabel)}</span>
-                <span>${escapeHtml(formatGiB(vramUsed, 1))}/${escapeHtml(formatGiB(vramTotal, 1))}G</span>
-                <span class="res-bar" style="width:${barPct}%"></span>
+            meters.push(`
+              <div class="meter" data-tone="${toneForPct(barPct)}" title="${escapeHtml(gpuName)} 显存: ${formatGiB(vramUsed, 2)} / ${formatGiB(vramTotal, 1)} GB (${vramPct}%) | 算力负载: ${gpuUtilPct ?? 0}%">
+                <div class="meter-top">
+                  <span class="meter-label">GPU${escapeHtml(utilLabel)}</span>
+                  <span class="meter-val">${escapeHtml(formatGiB(vramUsed, 1))}/${escapeHtml(formatGiB(vramTotal, 1))}G</span>
+                </div>
+                <div class="meter-track"><div class="meter-fill" style="width:${barPct}%"></div></div>
               </div>
             `);
           } else if (diskPct != null) {
-            resPills.push(`
-              <div class="res-pill" data-tone="${toneForPct(diskPct)}" title="磁盘占用: ${formatGiB(diskUsed, 2)} / ${formatGiB(diskTotal, 1)} GB (${diskPct}%)">
-                <span class="muted" style="font-size:10px;">Disk</span>
-                <span>${escapeHtml(formatGiB(diskUsed, 1))}/${escapeHtml(formatGiB(diskTotal, 0))}G</span>
-                <span class="res-bar" style="width:${diskPct}%"></span>
+            meters.push(`
+              <div class="meter" data-tone="${toneForPct(diskPct)}" title="磁盘占用: ${formatGiB(diskUsed, 2)} / ${formatGiB(diskTotal, 1)} GB (${diskPct}%)">
+                <div class="meter-top">
+                  <span class="meter-label">Disk</span>
+                  <span class="meter-val">${escapeHtml(formatGiB(diskUsed, 1))}/${escapeHtml(formatGiB(diskTotal, 0))}G</span>
+                </div>
+                <div class="meter-track"><div class="meter-fill" style="width:${diskPct}%"></div></div>
               </div>
             `);
           }
@@ -1032,18 +1706,18 @@
             const cuStr = usedCu < 10 ? usedCu.toFixed(2) : usedCu.toFixed(1);
             const usdStr = usedUsd < 0.01 && usedUsd > 0 ? '<$0.01' : `$${usedUsd.toFixed(2)}`;
             timeBadges.push(
-              `<span style="color:var(--ag-fg);font-weight:500;" title="参考消耗速率: ~${rate.cuPerHour.toFixed(2)} CU/h ($${rate.usdPerHour.toFixed(2)}/h，按 $9.99/100 CU 折算)">~${escapeHtml(cuStr)} CU (${escapeHtml(usdStr)})</span>`
+              `<span style="color:var(--ag-fg);font-weight:500;" title="参考消耗速率: ~${rate.cuPerHour.toFixed(2)} CU/h ($${rate.usdPerHour.toFixed(2)}/h)">~${escapeHtml(cuStr)} CU (${escapeHtml(usdStr)})</span>`
             );
           } else {
             timeBadges.push(
-              `<span title="参考消耗速率 (按 $9.99/100 CU 折算)">~${rate.cuPerHour.toFixed(2)} CU/h ($${rate.usdPerHour.toFixed(2)}/h)</span>`
+              `<span title="参考消耗速率">~${rate.cuPerHour.toFixed(2)} CU/h ($${rate.usdPerHour.toFixed(2)}/h)</span>`
             );
           }
           if (idleReleaseMs != null) {
             const actClock = formatClockTime(jst.last_activity);
-            const idleStyle = idleWarn ? 'color:var(--ag-amber);font-weight:500;' : '';
+            const idleStyle = idleWarn ? 'color:var(--ag-amber-text);font-weight:500;' : '';
             timeBadges.push(
-              `<span style="${idleStyle}" title="最后活跃 ${escapeHtml(actClock)}（已空闲 ${escapeHtml(formatDurationShort(idleMs))}，Colab 空闲约 90m 自动释放）">闲置 ~${escapeHtml(formatDurationShort(idleReleaseMs))}</span>`
+              `<span style="${idleStyle}" title="最后活跃 ${escapeHtml(actClock)}（已空闲 ${escapeHtml(formatDurationShort(idleMs))}，约 90m 自动释放）">闲置 ~${escapeHtml(formatDurationShort(idleReleaseMs))}</span>`
             );
           } else if (Number.isFinite(expireMs) && expireMs > now) {
             timeBadges.push(
@@ -1051,37 +1725,37 @@
             );
           }
           if (jst.started) {
-            const kStyle = kernels > 0 ? 'color:var(--ag-green);' : '';
+            const kStyle = kernels > 0 ? 'color:var(--ag-green-text);' : '';
             timeBadges.push(
               `<span style="${kStyle}" title="Jupyter 活跃内核数: ${kernels}，连接数: ${conns}">内核 ${kernels}</span>`
             );
           }
 
           return `
-            <div class="rt-item">
+            <div class="surface rt-card">
               <div class="row">
-                <div class="row-left" style="font-weight:600;" title="实例 ID: ${escapeHtml(shortId || rt.name || '-')} | 费率: ~${rate.cuPerHour.toFixed(2)} CU/h ($${rate.usdPerHour.toFixed(2)}/h)">
-                  <span class="dot online"></span>
-                  <span>${escapeHtml(accel)}</span>
-                  <span class="pill">${escapeHtml(shape)}</span>
-                  ${region ? `<span class="pill" data-tone="muted" title="机房区域: ${escapeHtml(region.code)}">${escapeHtml(region.label)}</span>` : ''}
-                  <span class="pill" data-tone="muted">${rate.cuPerHour.toFixed(1)} CU/h</span>
+                <div class="row-left" title="实例 ID: ${escapeHtml(shortId || rt.name || '-')} | 费率: ~${rate.cuPerHour.toFixed(2)} CU/h">
+                  <span class="status-dot online"></span>
+                  <span class="rt-name">${escapeHtml(accel)}</span>
+                  <span class="rt-chip">${escapeHtml(shape)}</span>
+                  ${region ? `<span class="rt-chip" title="机房区域: ${escapeHtml(region.code)}">${escapeHtml(region.label)}</span>` : ''}
+                  <span class="rt-chip">${rate.cuPerHour.toFixed(1)} CU/h</span>
                 </div>
                 <div class="row-actions">
-                  <button type="button" class="btn btn-sm" data-action="keepalive-now" title="立即刷新连接 Token 并激活 Jupyter 内核重置闲置倒计时">续期</button>
-                  <button type="button" class="btn btn-sm" data-action="copy-rt" data-idx="${idx}" title="复制实例信息摘要">复制</button>
+                  <button type="button" class="btn btn-sm" data-action="keepalive-now" title="立即执行一次保活心跳并重置闲置倒计时">续期</button>
+                  <button type="button" class="btn btn-sm btn-ghost" data-action="copy-rt" data-idx="${idx}" title="复制实例信息摘要">复制</button>
                   <button type="button" class="btn btn-sm btn-danger" data-action="delete-rt" data-idx="${idx}">释放</button>
                 </div>
               </div>
-              ${resPills.length ? `<div class="res-grid">${resPills.join('')}</div>` : ''}
-              ${timeBadges.length ? `<div class="meta-row">${timeBadges.join('<span>·</span>')}</div>` : ''}
+              ${meters.length ? `<div class="meter-grid">${meters.join('')}</div>` : ''}
+              ${timeBadges.length ? `<div class="rt-meta">${timeBadges.join('<span>·</span>')}</div>` : ''}
             </div>
           `;
         }).join('');
       }
 
       function renderQueueControls() {
-        el.queueCard.hidden = !state.authenticated;
+        el.queueSection.hidden = !state.authenticated;
         if (!state.authenticated) return;
 
         const sortedSpecs = [...state.specs].sort((a, b) => {
@@ -1103,24 +1777,24 @@
                   const rawShape = String(s.shape || 'STANDARD').replace(/^SHAPE_/, '');
                   const shape = formatShapeLabel(rawShape);
                   const rate = estimateSpecRate(accel, rawShape);
-                  const priceTag = `~${rate.cuPerHour.toFixed(1)}CU/h ($${rate.usdPerHour.toFixed(2)}/h)`;
+                  const priceTag = `~${rate.cuPerHour.toFixed(1)} CU/h ($${rate.usdPerHour.toFixed(2)}/h)`;
                   const disabled = !s.eligible ? 'disabled' : '';
                   const selected = k === state.selectedSpecKey ? 'selected' : '';
                   return `<option value="${escapeHtml(k)}" ${selected} ${disabled}>${escapeHtml(accel)} (${escapeHtml(shape)}) · ${escapeHtml(priceTag)}${!s.eligible ? ' [无权限]' : ''}</option>`;
                 })
                 .join('')
-            : '<option value="">默认规格 (GPU/CPU)</option>';
+            : '<option value="">默认规格 (GPU / CPU)</option>';
         }
 
         const q = state.queue || {};
         el.specSelect.disabled = Boolean(q.running);
         el.intervalInput.disabled = Boolean(q.running);
         if (q.running) {
-          el.queueActionBtn.textContent = '停止';
-          el.queueActionBtn.className = 'btn btn-danger';
+          el.queueActionBtn.textContent = '停止排队';
+          el.queueActionBtn.className = 'btn btn-danger queue-cta';
         } else {
-          el.queueActionBtn.textContent = '抢算力';
-          el.queueActionBtn.className = 'btn btn-primary';
+          el.queueActionBtn.textContent = '开始抢算力';
+          el.queueActionBtn.className = 'btn btn-primary queue-cta';
         }
       }
 
@@ -1129,13 +1803,13 @@
         const q = state.queue || {};
         if (q.running) {
           el.queueBadgePill.textContent = `排队 #${q.attempts || 1}`;
-          el.queueBadgePill.setAttribute('data-tone', 'warning');
+          el.queueBadgePill.className = 'count-tag warn';
         } else if (q.acquired_runtime) {
           el.queueBadgePill.textContent = '已抢到';
-          el.queueBadgePill.setAttribute('data-tone', 'success');
+          el.queueBadgePill.className = 'count-tag ok';
         } else {
           el.queueBadgePill.textContent = '空闲';
-          el.queueBadgePill.setAttribute('data-tone', 'muted');
+          el.queueBadgePill.className = 'count-tag';
         }
 
         const logs = Array.isArray(q.logs) ? q.logs.slice(0, 8) : [];
@@ -1162,9 +1836,8 @@
       }
 
       function renderUpdateCard(res = state.latestUpdate, checkedAt = 0) {
-        el.updateCard.hidden = !state.showUpdate;
         el.checkUpdateBtn.disabled = state.checkingUpdate || state.installingUpdate;
-        el.checkUpdateBtn.textContent = state.checkingUpdate ? '正在检查更新…' : '检查插件更新';
+        el.checkUpdateBtn.textContent = state.checkingUpdate ? '检测中…' : '检测更新';
 
         const href = state.latestReleaseUrl || state.releasesUrl;
         if (/^https:\/\//i.test(href)) {
@@ -1173,8 +1846,13 @@
         }
 
         if (!res) {
+          el.updateStatusTag.hidden = true;
           el.installUpdateBtn.hidden = true;
           el.updateNotes.hidden = true;
+          if (state.version) {
+            el.updateFeedback.className = 'update-feedback';
+            el.updateFeedback.textContent = `当前版本 v${state.version}，点击「检测更新」获取最新 Release。`;
+          }
           return;
         }
 
@@ -1184,25 +1862,29 @@
           el.releaseLink.setAttribute('data-external-url', res.releaseUrl);
         }
 
-        const timeSuffix = checkedAt ? `（上次检查：${formatCheckTime(checkedAt)}）` : '';
+        const timeSuffix = checkedAt ? ` · 上次检查 ${formatCheckTime(checkedAt)}` : '';
 
         if (res.ok === false || res.status === 'error' || res.status === 'rate-limited') {
+          el.updateStatusTag.hidden = true;
           el.installUpdateBtn.hidden = true;
           el.updateNotes.hidden = true;
-          el.updateFeedback.className = 'meta-feedback error';
+          el.updateFeedback.className = 'update-feedback error';
           el.updateFeedback.textContent = res.error || '检查更新失败，请稍后重试。';
           return;
         }
 
         if (res.status === 'available') {
-          el.updateFeedback.className = 'meta-feedback available';
-          el.updateFeedback.textContent = `发现新版本 v${res.latestVersion}（当前 v${res.currentVersion || state.version}），可一键更新或前往下载页查看。`;
+          el.updateStatusTag.hidden = false;
+          el.updateStatusTag.className = 'count-tag ok';
+          el.updateStatusTag.textContent = `v${res.latestVersion}`;
+          el.updateFeedback.className = 'update-feedback available';
+          el.updateFeedback.textContent = `发现新版本 v${res.latestVersion}（当前 v${res.currentVersion || state.version}），支持一键热更新。`;
           if (res.canInstall) {
             el.installUpdateBtn.hidden = false;
             el.installUpdateBtn.disabled = state.installingUpdate || state.checkingUpdate;
             el.installUpdateBtn.textContent = state.installingUpdate
-              ? '正在下载并更新…'
-              : `立即更新到 v${res.latestVersion}`;
+              ? '热更新中…'
+              : `热更新 v${res.latestVersion}`;
           } else {
             el.installUpdateBtn.hidden = true;
           }
@@ -1213,23 +1895,25 @@
             el.updateNotes.hidden = true;
           }
         } else if (res.status === 'no-release') {
+          el.updateStatusTag.hidden = true;
           el.installUpdateBtn.hidden = true;
           el.updateNotes.hidden = true;
-          el.updateFeedback.className = 'meta-feedback';
+          el.updateFeedback.className = 'update-feedback';
           el.updateFeedback.textContent = `暂未检测到正式 Release 版本${timeSuffix}`;
         } else {
+          el.updateStatusTag.hidden = true;
           el.installUpdateBtn.hidden = true;
           el.updateNotes.hidden = true;
-          el.updateFeedback.className = 'meta-feedback';
-          el.updateFeedback.textContent = `当前已是最新版本 v${res.currentVersion || state.version}${timeSuffix}`;
+          el.updateFeedback.className = 'update-feedback';
+          el.updateFeedback.textContent = `已是最新版本 v${res.currentVersion || state.version}${timeSuffix}`;
         }
       }
 
       function renderAll() {
-        renderHeader();
+        renderTopbar();
+        renderHeroAndSwitches();
         renderSettings();
         renderUpdateCard();
-        renderLogin();
         renderRuntimes();
         renderQueueControls();
         renderQueueStatus();
@@ -1238,15 +1922,18 @@
       async function syncPanelMeta() {
         try {
           const info = await callApi('/api/panel/status');
-          state.pluginName = info.name || state.pluginName;
           state.version = info.version || state.version;
           if (info.releasesUrl) state.releasesUrl = info.releasesUrl;
           if (info.overviewEmbed) state.overviewEmbed = info.overviewEmbed;
+          if (info.mcpBridge) state.mcpBridge = info.mcpBridge;
           if (!state.latestUpdate && info.cachedUpdate) {
             state.latestUpdate = { ok: true, ...info.cachedUpdate, currentVersion: state.version };
             renderUpdateCard(state.latestUpdate, info.checkedAt);
+          } else {
+            renderUpdateCard();
           }
-          renderHeader();
+          renderTopbar();
+          renderHeroAndSwitches();
           if (!state.didAutoCheckUpdate) {
             state.didAutoCheckUpdate = true;
             const stale = !info.checkedAt || Date.now() - info.checkedAt > 6 * 3600 * 1000;
@@ -1258,7 +1945,7 @@
       async function syncAll({ refreshOverview = true, silent = false, manual = false } = {}) {
         if (!silent && refreshOverview) {
           state.loading = true;
-          renderHeader();
+          renderTopbar();
         }
         try {
           const st = await callApi('/api/status');
@@ -1274,14 +1961,13 @@
           state.loginState = st.login_state || 'idle';
           state.authUrl = st.auth_url || '';
           if (st.login_error) state.error = st.login_error;
-          if (!state.hasClientId) state.showSettings = true;
 
           const justFinishedAuth = prevLoginState === 'pending' && state.loginState === 'idle';
           if (state.authenticated) {
             if ((refreshOverview && state.loginState !== 'pending') || justFinishedAuth) {
               if (!silent && !state.loading) {
                 state.loading = true;
-                renderHeader();
+                renderTopbar();
               }
               const ov = await callApi('/api/overview', { manual: Boolean(manual || justFinishedAuth) });
               state.loading = false;
@@ -1293,6 +1979,7 @@
                 state.needsReauth = Boolean(ov.needs_reauth);
                 state.permPending = Boolean(ov.perm_pending);
                 if (typeof ov.keep_alive_enabled === 'boolean') state.keepAliveEnabled = ov.keep_alive_enabled;
+                if (ov.keep_alive_stats) state.keepAliveStats = ov.keep_alive_stats;
 
                 const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
                 if (!state.selectedSpecKey || !sorted.some((s) => specKey(s) === state.selectedSpecKey && s.eligible)) {
@@ -1360,7 +2047,7 @@
               state.wasQueueRunning = false;
             }
             if (!silent) {
-              renderHeader();
+              renderTopbar();
               renderQueueControls();
               renderQueueStatus();
             }
@@ -1371,21 +2058,21 @@
       async function triggerLogin() {
         state.error = '';
         state.loginState = 'pending';
-        renderHeader();
-        renderLogin();
+        renderTopbar();
+        renderHeroAndSwitches();
         try {
           const res = await callApi('/api/auth/login');
           if (res.ok === false) throw new Error(res.error || '登录失败');
           if (res.auth_url) state.authUrl = res.auth_url;
-          renderHeader();
-          renderLogin();
+          renderTopbar();
+          renderHeroAndSwitches();
           clearTimeout(authPollTimer);
           authPollTimer = setTimeout(() => syncAll({ refreshOverview: false, silent: true }), 1800);
         } catch (err) {
           state.loginState = 'idle';
           state.error = err.message || String(err);
-          renderHeader();
-          renderLogin();
+          renderTopbar();
+          renderHeroAndSwitches();
         }
       }
 
@@ -1394,13 +2081,13 @@
         state.checkingUpdate = true;
         renderUpdateCard();
         if (manual) {
-          el.updateFeedback.className = 'meta-feedback';
+          el.updateFeedback.className = 'update-feedback';
           el.updateFeedback.textContent = '正在连接 GitHub 检查最新版本…';
         }
         try {
           const res = await callApi('/api/update/check', { manual: Boolean(manual) });
           state.latestUpdate = res;
-          renderHeader();
+          renderTopbar();
           renderUpdateCard(res, res.checkedAt || Date.now());
         } catch (err) {
           const errRes = { ok: false, status: 'error', error: err.message || '检查更新失败' };
@@ -1416,15 +2103,15 @@
         if (state.installingUpdate || state.checkingUpdate || state.latestUpdate?.status !== 'available') return;
         state.installingUpdate = true;
         renderUpdateCard();
-        el.updateFeedback.className = 'meta-feedback';
+        el.updateFeedback.className = 'update-feedback';
         el.updateFeedback.textContent = '正在下载 Release 压缩包并替换插件文件，请稍候…';
         try {
           const res = await callApi('/api/update/install');
           if (!res.ok) throw new Error(res.error || '自动更新失败');
           el.installUpdateBtn.hidden = true;
           el.updateNotes.hidden = true;
-          el.updateFeedback.className = 'meta-feedback available';
-          el.updateFeedback.textContent = `已成功更新至 v${res.version}，后台服务正在自动热重载…`;
+          el.updateFeedback.className = 'update-feedback available';
+          el.updateFeedback.textContent = `已更新至 v${res.version}，后台服务正在自动热重载…`;
           setTimeout(() => {
             state.installingUpdate = false;
             state.latestUpdate = null;
@@ -1433,8 +2120,8 @@
           }, 2600);
           return;
         } catch (err) {
-          el.updateFeedback.className = 'meta-feedback error';
-          el.updateFeedback.textContent = err.message || '自动更新失败，请点击「打开下载页」手动下载覆盖。';
+          el.updateFeedback.className = 'update-feedback error';
+          el.updateFeedback.textContent = err.message || '自动更新失败，请前往 GitHub Releases 手动更新。';
         } finally {
           if (state.installingUpdate) {
             state.installingUpdate = false;
@@ -1451,27 +2138,29 @@
       });
 
       el.settingsToggleBtn.addEventListener('click', () => {
-        state.showSettings = !state.showSettings;
-        renderHeader();
+        state.settingsError = '';
+        state.showSettings = true;
         renderSettings();
       });
 
-      el.updateToggleBtn.addEventListener('click', () => {
-        state.showUpdate = !state.showUpdate;
-        renderHeader();
-        renderUpdateCard();
+      el.guestConfigBtn.addEventListener('click', () => {
+        state.settingsError = '';
+        state.showSettings = true;
+        renderSettings();
       });
 
-      el.closeUpdateBtn.addEventListener('click', () => {
-        state.showUpdate = false;
-        renderHeader();
-        renderUpdateCard();
+      el.closeSettingsBtn.addEventListener('click', () => {
+        state.settingsError = '';
+        state.showSettings = false;
+        renderTopbar();
+        renderSettings();
       });
 
       el.saveConfigBtn.addEventListener('click', async () => {
         const rawJson = el.secretJsonInput.value.trim();
         const projId = el.projectIdInput.value.trim();
         el.saveConfigBtn.disabled = true;
+        state.settingsError = '';
         try {
           const res = await callApi('/api/config/save', { raw_secret_json: rawJson, quota_project_id: projId });
           if (res.ok === false) throw new Error(res.error || '保存失败');
@@ -1481,8 +2170,8 @@
           showToast('配置已保存');
           await syncAll({ refreshOverview: true });
         } catch (err) {
-          state.error = err.message || String(err);
-          renderHeader();
+          state.settingsError = err.message || String(err);
+          renderSettings();
         } finally {
           el.saveConfigBtn.disabled = false;
         }
@@ -1499,9 +2188,7 @@
         await syncAll({ refreshOverview: false });
       });
 
-      el.loginBtn.addEventListener('click', () => {
-        void triggerLogin();
-      });
+      el.loginBtn.addEventListener('click', () => { void triggerLogin(); });
 
       el.copyAuthUrlBtn.addEventListener('click', () => {
         if (state.authUrl) {
@@ -1519,21 +2206,54 @@
         }
       });
 
-      el.keepAliveToggleBtn.addEventListener('click', async () => {
+      el.keepAliveSwitch.addEventListener('click', async () => {
+        if (state.keepAliveBusy) return;
         const nextEnabled = !state.keepAliveEnabled;
-        el.keepAliveToggleBtn.disabled = true;
+        state.keepAliveBusy = true;
+        renderHeroAndSwitches();
         try {
           const res = await callApi('/api/runtime/keepalive', { enabled: nextEnabled, trigger: nextEnabled });
           if (res.ok === false) throw new Error(res.error || '设置失败');
           state.keepAliveEnabled = Boolean(res.keep_alive_enabled);
+          if (res.keep_alive_stats) state.keepAliveStats = res.keep_alive_stats;
           if (res.runtimes) state.runtimes = res.runtimes;
-          showToast(state.keepAliveEnabled ? '已开启自动保活' : '已关闭自动保活');
+          showToast(state.keepAliveEnabled ? '已开启保活' : '已关闭保活');
           renderRuntimes();
         } catch (err) {
           state.error = err.message || String(err);
-          renderHeader();
+          renderTopbar();
         } finally {
-          el.keepAliveToggleBtn.disabled = false;
+          state.keepAliveBusy = false;
+          renderHeroAndSwitches();
+        }
+      });
+
+      el.overviewEmbedSwitch.addEventListener('click', async () => {
+        if (state.overviewEmbedBusy || !state.overviewEmbed) return;
+        const currentlyOn = state.overviewEmbed.mode === 'active' || state.overviewEmbed.mode === 'pending_restart';
+        const targetEnabled = !currentlyOn;
+        state.overviewEmbedBusy = true;
+        state.overviewEmbedMessage = '';
+        renderHeroAndSwitches();
+        try {
+          const res = await callApi('/api/overview-embed/toggle', { enabled: targetEnabled });
+          if (res.ok === false) throw new Error(res.error || '切换失败');
+          state.overviewEmbed = res;
+          if (res.mode === 'active') {
+            state.overviewEmbedMessage = '';
+            showToast('已开启概览嵌入');
+          } else if (res.mode === 'pending_restart') {
+            state.overviewEmbedMessage = res.message || '';
+            showToast('已写入启动参数');
+          } else {
+            state.overviewEmbedMessage = targetEnabled ? res.message || '' : '';
+            showToast(res.changedCount > 0 ? '已关闭并还原' : '已关闭概览嵌入');
+          }
+        } catch (err) {
+          state.overviewEmbedMessage = err.message || '切换概览嵌入失败';
+        } finally {
+          state.overviewEmbedBusy = false;
+          renderHeroAndSwitches();
         }
       });
 
@@ -1551,7 +2271,7 @@
             renderRuntimes();
           } catch (err) {
             state.error = err.message || String(err);
-            renderHeader();
+            renderTopbar();
           } finally {
             btn.disabled = false;
           }
@@ -1579,11 +2299,11 @@
           try {
             const res = await callApi('/api/runtime/delete', { name: rt.name });
             if (res.ok === false) throw new Error(res.error || '释放失败');
-            showToast('已释放');
+            showToast('已释放实例');
             await syncAll({ refreshOverview: true });
           } catch (err) {
             state.error = err.message || String(err);
-            renderHeader();
+            renderTopbar();
           } finally {
             btn.disabled = false;
           }
@@ -1632,41 +2352,12 @@
           await pollQueueStatus({ silent: false });
         } catch (err) {
           state.error = err.message || String(err);
-          renderHeader();
+          renderTopbar();
         }
       });
 
       el.checkUpdateBtn.addEventListener('click', () => { void checkUpdates(true); });
       el.installUpdateBtn.addEventListener('click', () => { void installUpdate(); });
-
-      el.overviewEmbedBtn.addEventListener('click', async () => {
-        if (state.overviewEmbedBusy || !state.overviewEmbed) return;
-        const currentlyOn = state.overviewEmbed.mode === 'active' || state.overviewEmbed.mode === 'pending_restart';
-        const targetEnabled = !currentlyOn;
-        state.overviewEmbedBusy = true;
-        state.overviewEmbedMessage = '';
-        renderOverviewEmbed();
-        try {
-          const res = await callApi('/api/overview-embed/toggle', { enabled: targetEnabled });
-          if (res.ok === false) throw new Error(res.error || '切换失败');
-          state.overviewEmbed = res;
-          if (res.mode === 'active') {
-            state.overviewEmbedMessage = '';
-            showToast(res.message || '已开启概览嵌入');
-          } else if (res.mode === 'pending_restart') {
-            state.overviewEmbedMessage = res.message || '';
-            showToast('已配置快捷方式');
-          } else {
-            state.overviewEmbedMessage = res.message && !targetEnabled ? '' : res.message || '';
-            showToast(res.message || '已关闭概览嵌入');
-          }
-        } catch (err) {
-          state.overviewEmbedMessage = err.message || '切换概览嵌入失败';
-        } finally {
-          state.overviewEmbedBusy = false;
-          renderOverviewEmbed();
-        }
-      });
 
       document.addEventListener('click', (e) => {
         const a = e.target.closest?.('a[data-external-url]');

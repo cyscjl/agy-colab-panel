@@ -1028,6 +1028,7 @@ async function getOverviewPayload({ manual = false } = {}) {
     perm_pending: hasPermError && !needsScopeReauth,
     fetched_at: new Date().toISOString(),
     keep_alive_enabled: keepAliveEnabled,
+    keep_alive_stats: keepAliveStats,
   };
 }
 
@@ -1289,6 +1290,11 @@ app.api('/api/panel/status', async () => {
     portFound: embed.portFound,
     attachedCount: embed.attachedCount,
     overviewEmbed: embed,
+    mcpBridge: {
+      ready: fs.existsSync(BRIDGE_PATH),
+      serverName: 'agy-colab-panel-sniper',
+      toolsCount: 7,
+    },
     authenticated: Boolean(auth.authenticated),
   };
 });
