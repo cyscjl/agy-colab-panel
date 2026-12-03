@@ -8,6 +8,21 @@ import { fileURLToPath } from 'node:url';
 import { SidecarApp } from 'sidecar_sdk';
 import { getDevToolsPortFile, startNativeOverviewIntegration } from './native-overview.mjs';
 import { inspectOverviewShortcuts, setOverviewShortcutsEnabled } from './overview-launcher.mjs';
+import {
+  DEFAULT_PROXY_BYPASS,
+  createColabProxyFetcher,
+  detectExternalNoTunProxy,
+  inspectColabProxyState,
+  isValidProxyBypass,
+  isValidProxyUrl,
+  maskProxyUrl,
+  normalizeProxyBypass,
+  normalizeProxyUrl,
+  openColabWebSocket,
+  probeProxyConnectivity,
+  resolveEffectiveColabProxy,
+} from './proxy.mjs';
+import { DEFAULT_VERIFY_URL, detectLocalProxies } from './proxy-detect.mjs';
 import { createPluginUpdater } from './updater.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -82,6 +97,12 @@ function loadConfig() {
     keep_alive_enabled: saved.keep_alive_enabled !== undefined ? Boolean(saved.keep_alive_enabled) : true,
     selected_spec_key: typeof saved.selected_spec_key === 'string' ? saved.selected_spec_key : '',
     interval_sec: Number.isFinite(intervalRaw) && intervalRaw >= 15 && intervalRaw <= 300 ? intervalRaw : 30,
+    proxy_enabled: Boolean(saved.proxy_enabled),
+    proxy_url: typeof saved.proxy_url === 'string' ? saved.proxy_url.trim() : '',
+    proxy_bypass:
+      typeof saved.proxy_bypass === 'string' && saved.proxy_bypass.trim()
+        ? saved.proxy_bypass.trim()
+        : DEFAULT_PROXY_BYPASS,
   };
 
   if (!cfg.client_id) {
@@ -120,6 +141,12 @@ function saveConfig(partial) {
       partial.selected_spec_key !== undefined ? String(partial.selected_spec_key || '') : current.selected_spec_key,
     interval_sec:
       Number.isFinite(nextIntervalRaw) ? Math.max(15, Math.min(300, Math.round(nextIntervalRaw))) : current.interval_sec,
+    proxy_enabled: partial.proxy_enabled !== undefined ? Boolean(partial.proxy_enabled) : current.proxy_enabled,
+    proxy_url: partial.proxy_url !== undefined ? String(partial.proxy_url || '').trim() : current.proxy_url,
+    proxy_bypass:
+      partial.proxy_bypass !== undefined
+        ? normalizeProxyBypass(String(partial.proxy_bypass || '')) || DEFAULT_PROXY_BYPASS
+        : current.proxy_bypass,
   };
   writeJsonSafe(CONFIG_PATH, next);
   if (current.client_id && next.client_id && current.client_id !== next.client_id) {
@@ -146,6 +173,9 @@ function clearToken() {
     if (fs.existsSync(TOKEN_PATH)) fs.unlinkSync(TOKEN_PATH);
   } catch {}
 }
+
+// 统一免 TUN 代理请求器（智能退让：优先复用 Powertools / 外部免 TUN -> 独立代理 -> 系统代理回退 -> 直连）
+const proxyFetch = createColabProxyFetcher({ getConfig: loadConfig });
 
 // ==================== 浏览器拉起与 OAuth 2.0 PKCE ====================
 
@@ -255,7 +285,7 @@ async function startOAuthFlow() {
           form.set('client_secret', cfg.client_secret);
         }
 
-        const tokenRes = await fetch(OAUTH_TOKEN_URL, {
+        const tokenRes = await proxyFetch(OAUTH_TOKEN_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: form.toString(),
@@ -387,7 +417,7 @@ async function getValidAccessToken({ forceRefresh = false, minRefreshGapMs = 10_
       }
 
       try {
-        const res = await fetch(OAUTH_TOKEN_URL, {
+        const res = await proxyFetch(OAUTH_TOKEN_URL, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: form.toString(),
@@ -441,7 +471,7 @@ async function colabRequest(method, apiPath, body = null, { allowRefreshRetry = 
     headers['X-Goog-User-Project'] = cfg.quota_project_id;
   }
 
-  const res = await fetch(`${COLAB_API_BASE}${apiPath}`, {
+  const res = await proxyFetch(`${COLAB_API_BASE}${apiPath}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
@@ -520,7 +550,7 @@ async function fetchCcuInfo({ allowRefreshRetry = true } = {}) {
   }
 
   try {
-    const res = await fetch(COLAB_CCU_INFO_URL, {
+    const res = await proxyFetch(COLAB_CCU_INFO_URL, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
         Accept: 'application/json',
@@ -583,16 +613,28 @@ async function fetchCcuInfo({ allowRefreshRetry = true } = {}) {
 }
 
 async function touchKernelViaWebSocket(baseUrl, proxyToken, kernel) {
-  if (!kernel?.id || typeof WebSocket !== 'function') return { ok: false, mode: 'unsupported' };
+  if (!kernel?.id) return { ok: false, mode: 'unsupported' };
   const wsBase = baseUrl.replace(/^http/i, 'ws');
   const sessionId = crypto.randomUUID();
   const wsUrl = `${wsBase}/api/kernels/${encodeURIComponent(kernel.id)}/channels?session_id=${encodeURIComponent(sessionId)}`;
   const isIdle = kernel.execution_state === 'idle';
   const mode = isIdle ? 'execute_silent' : 'kernel_info';
 
+  let socket = null;
+  try {
+    socket = await openColabWebSocket(wsUrl, {
+      headers: {
+        'X-Colab-Runtime-Proxy-Token': proxyToken,
+      },
+      timeoutMs: 5000,
+      getConfig: loadConfig,
+    });
+  } catch (err) {
+    return { ok: false, mode, error: err?.message || 'ws_init_failed' };
+  }
+
   return await new Promise((resolve) => {
     let settled = false;
-    let socket = null;
     const finish = (result) => {
       if (settled) return;
       settled = true;
@@ -601,17 +643,6 @@ async function touchKernelViaWebSocket(baseUrl, proxyToken, kernel) {
       resolve(result);
     };
     const timer = setTimeout(() => finish({ ok: false, mode, error: 'ws_timeout' }), 5000);
-
-    try {
-      socket = new WebSocket(wsUrl, {
-        headers: {
-          'X-Colab-Runtime-Proxy-Token': proxyToken,
-        },
-      });
-    } catch (err) {
-      finish({ ok: false, mode, error: err?.message || 'ws_init_failed' });
-      return;
-    }
 
     const msgId = crypto.randomUUID();
     socket.addEventListener('open', () => {
@@ -684,7 +715,7 @@ async function pingRuntimeKeepAlive(conn, runtimeName = '') {
   try {
     // 1. 获取现有 kernels，若无内核则自动启动一个保活 python3 内核
     let kernels = [];
-    const kRes = await fetch(`${base}/api/kernels`, {
+    const kRes = await proxyFetch(`${base}/api/kernels`, {
       headers,
       signal: AbortSignal.timeout(7000),
     });
@@ -692,7 +723,7 @@ async function pingRuntimeKeepAlive(conn, runtimeName = '') {
       kernels = await kRes.json().catch(() => []);
       if (!Array.isArray(kernels)) kernels = [];
       if (kernels.length === 0) {
-        const created = await fetch(`${base}/api/kernels`, {
+        const created = await proxyFetch(`${base}/api/kernels`, {
           method: 'POST',
           headers,
           body: JSON.stringify({ name: 'python3' }),
@@ -708,8 +739,8 @@ async function pingRuntimeKeepAlive(conn, runtimeName = '') {
 
     // 2. 触发代理层 HTTP 活跃请求（resources + sessions）
     await Promise.allSettled([
-      fetch(`${base}/api/colab/resources`, { headers, signal: AbortSignal.timeout(7000) }),
-      fetch(`${base}/api/sessions`, { headers, signal: AbortSignal.timeout(7000) }),
+      proxyFetch(`${base}/api/colab/resources`, { headers, signal: AbortSignal.timeout(7000) }),
+      proxyFetch(`${base}/api/sessions`, { headers, signal: AbortSignal.timeout(7000) }),
     ]);
 
     // 3. 通过 Kernel WebSocket 发送轻量心跳（优先选 idle 内核静默执行，busy 内核仅发 kernel_info 不干扰训练）
@@ -718,7 +749,7 @@ async function pingRuntimeKeepAlive(conn, runtimeName = '') {
       wsResult = await touchKernelViaWebSocket(base, conn.token, targetKernel);
     }
 
-    const stRes = await fetch(`${base}/api/status`, {
+    const stRes = await proxyFetch(`${base}/api/status`, {
       headers,
       signal: AbortSignal.timeout(7000),
     });
@@ -747,8 +778,8 @@ async function enrichRuntimesWithStatus(runtimes = [], { triggerKeepAlive = fals
         const base = String(conn.url).replace(/\/$/, '');
         const headers = { 'X-Colab-Runtime-Proxy-Token': conn.token };
         const [stRes, resRes] = await Promise.allSettled([
-          fetch(`${base}/api/status`, { headers, signal: AbortSignal.timeout(8000) }),
-          fetch(`${base}/api/colab/resources`, { headers, signal: AbortSignal.timeout(8000) }),
+          proxyFetch(`${base}/api/status`, { headers, signal: AbortSignal.timeout(8000) }),
+          proxyFetch(`${base}/api/colab/resources`, { headers, signal: AbortSignal.timeout(8000) }),
         ]);
         if (stRes.status === 'fulfilled' && stRes.value.ok) {
           jupyterStatus = await stRes.value.json().catch(() => null);
@@ -1366,6 +1397,105 @@ const apiHandlers = {
   async 'queue.status'() {
     return { ok: true, queue: queueState };
   },
+  async 'proxy.status'() {
+    const proxy = await inspectColabProxyState({ config: loadConfig() });
+    return { ok: true, proxy };
+  },
+  async 'proxy.save'(data = {}) {
+    const current = loadConfig();
+    const external = detectExternalNoTunProxy();
+    let nextUrl = current.proxy_url;
+    if (data.proxy_url !== undefined) {
+      const rawUrl = String(data.proxy_url || '').trim();
+      if (rawUrl && current.proxy_url && rawUrl === maskProxyUrl(current.proxy_url)) {
+        nextUrl = current.proxy_url;
+      } else {
+        if (!isValidProxyUrl(rawUrl)) {
+          return {
+            ok: false,
+            error: '代理地址格式无效，请使用 http://、https:// 或 socks5:// 开头（如 http://127.0.0.1:7890）。',
+          };
+        }
+        nextUrl = rawUrl ? normalizeProxyUrl(rawUrl) || '' : '';
+      }
+    }
+
+    let nextBypass = current.proxy_bypass;
+    if (data.proxy_bypass !== undefined) {
+      const rawBypass = String(data.proxy_bypass || '').trim();
+      if (rawBypass && !isValidProxyBypass(rawBypass)) {
+        return { ok: false, error: '直连白名单（NO_PROXY）包含非法字符或超长。' };
+      }
+      nextBypass = normalizeProxyBypass(rawBypass) || DEFAULT_PROXY_BYPASS;
+    }
+
+    let nextEnabled = data.proxy_enabled !== undefined ? Boolean(data.proxy_enabled) : current.proxy_enabled;
+    let backoffNotice = '';
+    if (external.detected && nextEnabled) {
+      // 智能退让：检测到外部（Powertools 或其他插件）已开启免 TUN，不重复开启本插件独立代理
+      nextEnabled = false;
+      const srcLabel = external.source === 'powertools' ? 'Agy Powertools' : '外部插件或环境变量';
+      backoffNotice = `检测到 ${srcLabel} 已开启免 TUN（${external.displayUrl}），本插件已自动智能退让并复用该代理，不会重复开启。`;
+    } else if (nextEnabled && !nextUrl) {
+      return {
+        ok: false,
+        error: '启用独立代理前请先填写代理地址，或点击「自动检测」识别本机代理端口。',
+      };
+    }
+
+    saveConfig({
+      proxy_enabled: nextEnabled,
+      proxy_url: nextUrl,
+      proxy_bypass: nextBypass,
+    });
+    const proxy = await inspectColabProxyState({ config: loadConfig() });
+    logSidecar(
+      'info',
+      'proxy',
+      `config updated: mode=${proxy.effective_mode} backedOff=${proxy.backed_off} url=${proxy.effective_display_url || 'direct'}`
+    );
+    notifyStateChanged();
+    return {
+      ok: true,
+      backed_off: proxy.backed_off,
+      message: backoffNotice || (proxy.effective_mode === 'self' ? `已启用独立代理 (${proxy.effective_display_url})` : '代理设置已保存'),
+      proxy,
+    };
+  },
+  async 'proxy.detect'() {
+    const detected = await detectLocalProxies({ verifyUrl: DEFAULT_VERIFY_URL, timeoutMs: 4500 });
+    const proxy = await inspectColabProxyState({ config: loadConfig() });
+    return {
+      ok: true,
+      candidates: detected.candidates || [],
+      recommended: detected.recommended || null,
+      proxy,
+    };
+  },
+  async 'proxy.test'(data = {}) {
+    const current = loadConfig();
+    let testUrl = '';
+    if (typeof data.proxy_url === 'string' && data.proxy_url.trim()) {
+      const raw = data.proxy_url.trim();
+      testUrl = current.proxy_url && raw === maskProxyUrl(current.proxy_url) ? current.proxy_url : raw;
+    } else {
+      const resolved = resolveEffectiveColabProxy({ config: current });
+      testUrl = resolved.proxyUrl;
+      if (!testUrl) {
+        const state = await inspectColabProxyState({ config: current });
+        testUrl = state.effective_display_url;
+      }
+    }
+    if (!testUrl) {
+      return { ok: false, error: '当前未填写代理地址且未检测到活动代理，请先填写或点击「自动检测」。' };
+    }
+    const res = await probeProxyConnectivity(testUrl, {
+      targetHost: 'colaboratory.googleapis.com',
+      targetPort: 443,
+      timeoutMs: 4500,
+    });
+    return { ...res, target: 'colaboratory.googleapis.com:443' };
+  },
   async dispatch(method, payload) {
     const fn = this[method];
     if (typeof fn !== 'function') throw new Error(`未知方法: ${method}`);
@@ -1478,7 +1608,7 @@ const ALLOWED_EXTERNAL_HOSTS = new Set([
   'colab.research.google.com',
 ]);
 
-const updater = createPluginUpdater({ pluginRoot: PLUGIN_ROOT, dataDir: DATA_DIR });
+const updater = createPluginUpdater({ pluginRoot: PLUGIN_ROOT, dataDir: DATA_DIR, fetcher: proxyFetch });
 const app = new SidecarApp();
 
 app.page('/', () => fs.readFileSync(INDEX_HTML_PATH, 'utf8'));
@@ -1487,6 +1617,7 @@ app.api('/api/panel/status', async () => {
   const info = updater.getInfo();
   const embed = await getOverviewEmbedStatus();
   const auth = await getStatusPayload();
+  const proxy = await inspectColabProxyState({ config: loadConfig() });
   return {
     ok: true,
     name: info.manifest.displayName,
@@ -1498,6 +1629,7 @@ app.api('/api/panel/status', async () => {
     portFound: embed.portFound,
     attachedCount: embed.attachedCount,
     overviewEmbed: embed,
+    proxy,
     mcpBridge: {
       ready: fs.existsSync(BRIDGE_PATH),
       serverName: 'agy-colab-panel-sniper',
@@ -1613,6 +1745,10 @@ app.api('/api/runtime/delete', async (data = {}) => await apiHandlers['runtime.d
 app.api('/api/queue/start', async (data = {}) => await apiHandlers['queue.start'](data));
 app.api('/api/queue/stop', async () => await apiHandlers['queue.stop']());
 app.api('/api/queue/status', async () => await apiHandlers['queue.status']());
+app.api('/api/proxy/status', async () => await apiHandlers['proxy.status']());
+app.api('/api/proxy/save', async (data = {}) => await apiHandlers['proxy.save'](data));
+app.api('/api/proxy/detect', async () => await apiHandlers['proxy.detect']());
+app.api('/api/proxy/test', async (data = {}) => await apiHandlers['proxy.test'](data));
 
 app.api('/api/update/check', async (data = {}) => {
   return await updater.checkForUpdates({ manual: Boolean(data?.manual) });
@@ -1695,6 +1831,15 @@ app.api('/api/ai/runtime/delete', async (data = {}) => {
 });
 
 app.run().then((server) => {
+  inspectColabProxyState({ config: loadConfig() })
+    .then((p) => {
+      logSidecar(
+        'info',
+        'proxy',
+        `startup routing: mode=${p.effective_mode} backedOff=${p.backed_off} (${p.backoff_source || 'none'}) url=${p.effective_display_url || 'direct'}`
+      );
+    })
+    .catch(() => {});
   const actualPort = server?.address?.()?.port || Number(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || 0);
   if (actualPort) {
     try {

@@ -140,10 +140,10 @@ async function readBufferWithLimit(res, maxBytes) {
   return Buffer.concat(chunks);
 }
 
-async function checkViaWebRedirect({ repoSlug, currentVersion }) {
+async function checkViaWebRedirect({ repoSlug, currentVersion, fetcher = fetch }) {
   const latestUrl = `https://github.com/${repoSlug.owner}/${repoSlug.repo}/releases/latest`;
   const headers = { 'User-Agent': `agy-colab-panel/${currentVersion}` };
-  const res = await fetch(latestUrl, {
+  const res = await fetcher(latestUrl, {
     method: 'HEAD',
     headers,
     redirect: 'manual',
@@ -189,7 +189,7 @@ async function checkViaWebRedirect({ repoSlug, currentVersion }) {
   const tagZipUrl = `https://github.com/${repoSlug.owner}/${repoSlug.repo}/archive/refs/tags/${encodeURIComponent(tag)}.zip`;
   let downloadUrl = tagZipUrl;
   try {
-    const probe = await fetch(assetZipUrl, {
+    const probe = await fetcher(assetZipUrl, {
       method: 'HEAD',
       headers,
       redirect: 'manual',
@@ -254,7 +254,7 @@ async function extractZipArchive(zipPath, extractDir) {
   }
 }
 
-export function createPluginUpdater({ pluginRoot, dataDir }) {
+export function createPluginUpdater({ pluginRoot, dataDir, fetcher = fetch }) {
   const cacheFile = path.join(dataDir, 'update-check.json');
   let checkInFlight = null;
   let installInFlight = null;
@@ -317,7 +317,7 @@ export function createPluginUpdater({ pluginRoot, dataDir }) {
 
       let result = null;
       try {
-        const res = await fetch(apiUrl, {
+        const res = await fetcher(apiUrl, {
           headers,
           signal: AbortSignal.timeout(10_000),
         });
@@ -335,7 +335,7 @@ export function createPluginUpdater({ pluginRoot, dataDir }) {
           };
         } else if (res.status === 403 || res.status === 429) {
           try { await res.body?.cancel?.(); } catch {}
-          const fallback = await checkViaWebRedirect({ repoSlug, currentVersion }).catch(() => null);
+          const fallback = await checkViaWebRedirect({ repoSlug, currentVersion, fetcher }).catch(() => null);
           if (fallback) {
             result = fallback;
           } else {
@@ -398,7 +398,7 @@ export function createPluginUpdater({ pluginRoot, dataDir }) {
         saveCache({ checkedAt: ts, result });
         return { ok: true, ...result, currentVersion, releasesUrl, checkedAt: ts, cached: false };
       } catch (err) {
-        const fallback = await checkViaWebRedirect({ repoSlug, currentVersion }).catch(() => null);
+        const fallback = await checkViaWebRedirect({ repoSlug, currentVersion, fetcher }).catch(() => null);
         if (fallback) {
           const ts = Date.now();
           saveCache({ checkedAt: ts, result: fallback });
@@ -458,7 +458,7 @@ export function createPluginUpdater({ pluginRoot, dataDir }) {
 
       let tmpDir = null;
       try {
-        const dlRes = await fetch(checkRes.downloadUrl, {
+        const dlRes = await fetcher(checkRes.downloadUrl, {
           headers: { 'User-Agent': `agy-colab-panel/${checkRes.currentVersion}` },
           redirect: 'follow',
           signal: AbortSignal.timeout(90_000),

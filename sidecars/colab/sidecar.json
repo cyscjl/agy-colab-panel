@@ -3,6 +3,9 @@
   "args": [
     "main.mjs"
   ],
+  "env": {
+    "NODE_USE_ENV_PROXY": "0"
+  },
   "restart_policy": "always",
   "display_name": "Colab 算力面板",
   "description": "Google Colab OAuth 算力监控与排队抢算力面板",

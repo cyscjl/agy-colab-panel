@@ -212,6 +212,50 @@
       border: 1px solid rgba(239, 68, 68, 0.24);
       color: var(--ag-red-text);
     }
+    .banner.ok {
+      background: var(--ag-green-soft);
+      border: 1px solid rgba(34, 197, 94, 0.24);
+      color: var(--ag-green-text);
+    }
+    .banner.info {
+      background: color-mix(in srgb, var(--ag-primary) 12%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-primary) 28%, transparent);
+      color: var(--ag-fg);
+    }
+    .proxy-switch-box {
+      border-radius: var(--radius-md);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 88%, transparent);
+      background: color-mix(in srgb, var(--ag-bg) 42%, transparent);
+      overflow: hidden;
+    }
+    .proxy-switch-box .switch-cell {
+      width: 100%;
+      padding: 8px 10px;
+    }
+    .proxy-candidates {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .proxy-cand-btn {
+      appearance: none;
+      border: 1px solid color-mix(in srgb, var(--ag-border) 95%, transparent);
+      background: var(--ag-surface-strong);
+      color: var(--ag-fg);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+    .proxy-cand-btn:hover {
+      background: color-mix(in srgb, var(--ag-primary) 16%, transparent);
+      border-color: color-mix(in srgb, var(--ag-primary) 45%, transparent);
+    }
+    .proxy-cand-btn.active {
+      border-color: var(--ag-primary);
+      background: color-mix(in srgb, var(--ag-primary) 18%, transparent);
+    }
 
     /* ==================== 核心余额 Hero 卡片 ==================== */
     .surface {
@@ -1072,6 +1116,7 @@
         <li><strong>独立后台保活</strong>：Sidecar 每 4 分钟巡检并向空闲内核发静默 WebSocket 心跳（重置约 90m 闲置释放倒计时），忙碌内核仅发状态探针不干扰训练；关闭本窗口或概览后仍持续生效。</li>
         <li><strong>Token 自动续期</strong>：Google 签发的 OAuth 令牌与实例代理凭证均约 60m 失效，<strong>本插件后台进程</strong>会自动用 <code>refresh_token</code> 换新令牌并在巡检时拉取新代理凭证，避免 1 小时后因凭证过期导致监控、保活和抢算力中断；凭证轮换<strong>不会回收或重启云端实例</strong>，仅在 GCP 测试模式下 Refresh Token 约 7 天过期时需重新登录。</li>
         <li><strong>内置 MCP 自动注入</strong>：插件自动向 Antigravity 注入 <code>agy-colab-panel-sniper</code>（7 个工具），AI 可直接查 CU 余额、排队抢算力、开关保活与释放实例，与本面板共享实时状态；搭配 Google 官方 Colab MCP 可直接在抢到的 GPU 上执行代码。</li>
+        <li><strong>免 TUN 代理与智能退让</strong>：内置 HTTP / HTTPS / SOCKS5 与 WebSocket 代理隧道（设置页可一键自动检测并测试连通，即时生效无需重启）；若检测到 Agy Powertools 或其他插件已开启免 TUN，本插件会自动智能退让并直接复用其代理；未配置时自动回退系统代理，不可用再直连。</li>
         <li><strong>时长与额度上限</strong>：保活仅防闲置断开，Colab 单次最长运行上限（Free 约 12h / Pro 约 24h）及 CU 耗尽仍会触发回收。</li>
       </ul>
     </section>
@@ -1111,6 +1156,50 @@
         <button type="button" class="btn btn-primary" id="saveConfigBtn">保存并返回</button>
       </div>
     </section>
+
+    <section class="surface drawer" id="proxySettingsCard">
+      <div class="row">
+        <div class="row-left">
+          <span class="section-title">独立代理（免 TUN）</span>
+          <span class="count-tag" id="proxyModeTag">直连</span>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="btn btn-sm" id="detectProxyBtn">自动检测</button>
+          <button type="button" class="btn btn-sm" id="testProxyBtn">测试连通</button>
+        </div>
+      </div>
+
+      <div class="banner info" id="proxyBackoffBanner" hidden></div>
+
+      <div class="proxy-switch-box">
+        <button type="button" class="switch-cell" id="proxyEnabledSwitch" role="switch" aria-checked="false">
+          <span class="switch-meta">
+            <span class="switch-title">启用独立代理</span>
+            <span class="switch-desc" id="proxyEnabledDesc">未开启（自动回退系统代理）</span>
+          </span>
+          <span class="toggle-track"></span>
+        </button>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="proxyUrlInput">代理地址（支持 http:// / https:// / socks5://）</label>
+        <input class="input" id="proxyUrlInput" type="text" placeholder="例如 http://127.0.0.1:7890 或 socks5://127.0.0.1:10808" autocomplete="off" />
+      </div>
+
+      <div class="proxy-candidates" id="proxyCandidatesBox" hidden></div>
+
+      <div class="field">
+        <label class="field-label" for="proxyBypassInput">直连白名单（NO_PROXY，逗号分隔）</label>
+        <input class="input" id="proxyBypassInput" type="text" placeholder="localhost,127.0.0.1,::1" autocomplete="off" />
+      </div>
+
+      <div class="banner" id="proxyFeedbackEl" hidden></div>
+
+      <div class="row">
+        <span class="muted" style="font-size:10.5px;">仅作用于 Colab 面板与保活心跳，即时生效</span>
+        <button type="button" class="btn btn-primary" id="saveProxyBtn">保存代理</button>
+      </div>
+    </section>
   </div>
 
   <script>
@@ -1139,6 +1228,17 @@
         secretJsonInput: document.getElementById('secretJsonInput'),
         projectIdInput: document.getElementById('projectIdInput'),
         saveConfigBtn: document.getElementById('saveConfigBtn'),
+        proxyModeTag: document.getElementById('proxyModeTag'),
+        detectProxyBtn: document.getElementById('detectProxyBtn'),
+        testProxyBtn: document.getElementById('testProxyBtn'),
+        proxyBackoffBanner: document.getElementById('proxyBackoffBanner'),
+        proxyEnabledSwitch: document.getElementById('proxyEnabledSwitch'),
+        proxyEnabledDesc: document.getElementById('proxyEnabledDesc'),
+        proxyUrlInput: document.getElementById('proxyUrlInput'),
+        proxyCandidatesBox: document.getElementById('proxyCandidatesBox'),
+        proxyBypassInput: document.getElementById('proxyBypassInput'),
+        proxyFeedbackEl: document.getElementById('proxyFeedbackEl'),
+        saveProxyBtn: document.getElementById('saveProxyBtn'),
         updateCard: document.getElementById('updateCard'),
         updateStatusTag: document.getElementById('updateStatusTag'),
         checkUpdateBtn: document.getElementById('checkUpdateBtn'),
@@ -1227,6 +1327,13 @@
         overviewEmbed: null,
         overviewEmbedBusy: false,
         overviewEmbedMessage: '',
+        proxy: null,
+        proxyDraftEnabled: false,
+        proxyDetecting: false,
+        proxyTesting: false,
+        proxySaving: false,
+        proxyCandidates: [],
+        proxyFeedback: null,
         mcpBridge: null,
         syncVersion: 0,
       };
@@ -1240,6 +1347,7 @@
       let lastFocusSyncAt = 0;
       let lastSpecsSig = '';
       let lastProjectIdSynced = null;
+      let lastProxySigSynced = '';
 
       async function callApi(path, body = {}) {
         const fetcher =
@@ -1568,6 +1676,103 @@
         }
       }
 
+      function syncProxyInputsFromState(force = false) {
+        const p = state.proxy;
+        if (!p) return;
+        const sig = `${p.self_enabled ? 1 : 0}|${p.self_url || ''}|${p.self_bypass || ''}|${p.backed_off ? 1 : 0}`;
+        if (!force && sig === lastProxySigSynced) return;
+        lastProxySigSynced = sig;
+        state.proxyDraftEnabled = Boolean(!p.backed_off && p.self_enabled);
+        if (force || document.activeElement !== el.proxyUrlInput) {
+          el.proxyUrlInput.value = p.self_url || '';
+        }
+        if (force || document.activeElement !== el.proxyBypassInput) {
+          el.proxyBypassInput.value = p.self_bypass || 'localhost,127.0.0.1,::1';
+        }
+      }
+
+      function renderProxySettings() {
+        const p = state.proxy;
+        const backedOff = Boolean(p?.backed_off);
+        const mode = p?.effective_mode || 'direct';
+
+        if (mode === 'powertools') {
+          el.proxyModeTag.textContent = 'Powertools 托管';
+          el.proxyModeTag.className = 'count-tag ok';
+        } else if (mode === 'env') {
+          el.proxyModeTag.textContent = '外部免 TUN 托管';
+          el.proxyModeTag.className = 'count-tag ok';
+        } else if (mode === 'self') {
+          el.proxyModeTag.textContent = '独立代理';
+          el.proxyModeTag.className = 'count-tag ok';
+        } else if (mode === 'system') {
+          el.proxyModeTag.textContent = '系统代理回退';
+          el.proxyModeTag.className = 'count-tag warn';
+        } else {
+          el.proxyModeTag.textContent = '直连';
+          el.proxyModeTag.className = 'count-tag';
+        }
+
+        if (backedOff) {
+          const srcLabel = p.backoff_source === 'powertools' ? 'Agy Powertools' : '其他插件或进程环境变量';
+          const addr = p.external_display_url || p.effective_display_url || '';
+          el.proxyBackoffBanner.hidden = false;
+          el.proxyBackoffBanner.textContent = `智能退让中：检测到 ${srcLabel} 已开启免 TUN${addr ? `（${addr}）` : ''}，Colab 面板已自动复用该代理，不会重复开启独立代理。`;
+        } else {
+          el.proxyBackoffBanner.hidden = true;
+          el.proxyBackoffBanner.textContent = '';
+        }
+
+        const effectiveSwitchOn = backedOff ? false : Boolean(state.proxyDraftEnabled);
+        el.proxyEnabledSwitch.disabled = backedOff || state.proxySaving;
+        el.proxyEnabledSwitch.setAttribute('aria-checked', effectiveSwitchOn ? 'true' : 'false');
+        el.proxyEnabledDesc.classList.toggle('warn', backedOff);
+        if (backedOff) {
+          el.proxyEnabledDesc.textContent = '已由外部免 TUN 接管，本开关自动退让';
+        } else if (effectiveSwitchOn) {
+          el.proxyEnabledDesc.textContent = '已开启，所有 Colab 请求与 WebSocket 保活将走独立代理';
+        } else if (mode === 'system' && p?.effective_display_url) {
+          el.proxyEnabledDesc.textContent = `未开启（当前自动回退系统代理 ${p.effective_display_url}）`;
+        } else {
+          el.proxyEnabledDesc.textContent = '未开启（自动回退系统代理，不可用再直连）';
+        }
+
+        el.proxyUrlInput.disabled = backedOff || state.proxySaving;
+        el.proxyBypassInput.disabled = backedOff || state.proxySaving;
+        el.detectProxyBtn.disabled = backedOff || state.proxyDetecting || state.proxySaving;
+        el.detectProxyBtn.textContent = state.proxyDetecting ? '检测中…' : '自动检测';
+        el.testProxyBtn.disabled = state.proxyTesting || state.proxySaving;
+        el.testProxyBtn.textContent = state.proxyTesting ? '测试中…' : '测试连通';
+        el.saveProxyBtn.disabled = backedOff || state.proxySaving;
+        el.saveProxyBtn.textContent = state.proxySaving ? '保存中…' : '保存代理';
+
+        const cands = !backedOff && Array.isArray(state.proxyCandidates) ? state.proxyCandidates : [];
+        if (cands.length > 0) {
+          const curVal = el.proxyUrlInput.value.trim();
+          el.proxyCandidatesBox.hidden = false;
+          el.proxyCandidatesBox.innerHTML = cands
+            .map((c) => {
+              const tag = c.verified ? `${c.latencyMs}ms` : c.needsAuth ? '需认证' : '';
+              const label = tag ? `${c.url} (${tag})` : c.url;
+              const active = curVal === c.url ? ' active' : '';
+              return `<button type="button" class="proxy-cand-btn${active}" data-proxy-cand="${escapeHtml(c.url)}" title="点击填入该代理地址">${escapeHtml(label)}</button>`;
+            })
+            .join('');
+        } else {
+          el.proxyCandidatesBox.hidden = true;
+          el.proxyCandidatesBox.innerHTML = '';
+        }
+
+        if (state.proxyFeedback && state.proxyFeedback.text) {
+          el.proxyFeedbackEl.hidden = false;
+          el.proxyFeedbackEl.className = `banner ${state.proxyFeedback.tone || 'info'}`;
+          el.proxyFeedbackEl.textContent = state.proxyFeedback.text;
+        } else {
+          el.proxyFeedbackEl.hidden = true;
+          el.proxyFeedbackEl.textContent = '';
+        }
+      }
+
       function renderSettings() {
         el.mainView.hidden = state.showSettings;
         el.settingsView.hidden = !state.showSettings;
@@ -1579,6 +1784,8 @@
           el.projectIdInput.value = state.quotaProjectId || '';
           lastProjectIdSynced = state.quotaProjectId;
         }
+        syncProxyInputsFromState(false);
+        renderProxySettings();
       }
 
       function renderRuntimes() {
@@ -1929,6 +2136,7 @@
           state.version = info.version || state.version;
           if (info.releasesUrl) state.releasesUrl = info.releasesUrl;
           if (info.overviewEmbed) state.overviewEmbed = info.overviewEmbed;
+          if (info.proxy) state.proxy = info.proxy;
           if (info.mcpBridge) state.mcpBridge = info.mcpBridge;
           if (!state.latestUpdate && info.cachedUpdate) {
             state.latestUpdate = { ok: true, ...info.cachedUpdate, currentVersion: state.version };
@@ -2237,16 +2445,150 @@
         void syncAll({ refreshOverview: true, silent: false, manual: true });
       });
 
+      async function refreshProxyStatus(forceInputs = false) {
+        try {
+          const res = await callApi('/api/proxy/status');
+          if (res && res.proxy) {
+            state.proxy = res.proxy;
+            syncProxyInputsFromState(forceInputs);
+            renderProxySettings();
+          }
+        } catch {}
+      }
+
       el.settingsToggleBtn.addEventListener('click', () => {
         state.settingsError = '';
+        state.proxyFeedback = null;
         state.showSettings = true;
         renderSettings();
+        void refreshProxyStatus(true);
       });
 
       el.guestConfigBtn.addEventListener('click', () => {
         state.settingsError = '';
+        state.proxyFeedback = null;
         state.showSettings = true;
         renderSettings();
+        void refreshProxyStatus(true);
+      });
+
+      el.proxyEnabledSwitch.addEventListener('click', () => {
+        if (state.proxy?.backed_off || state.proxySaving) return;
+        state.proxyDraftEnabled = !state.proxyDraftEnabled;
+        state.proxyFeedback = null;
+        renderProxySettings();
+      });
+
+      el.proxyCandidatesBox.addEventListener('click', (e) => {
+        const btn = e.target.closest?.('[data-proxy-cand]');
+        if (!btn || state.proxy?.backed_off) return;
+        const url = btn.getAttribute('data-proxy-cand') || '';
+        if (url) {
+          el.proxyUrlInput.value = url;
+          state.proxyDraftEnabled = true;
+          state.proxyFeedback = { tone: 'info', text: `已填入 ${url}，点击「保存代理」立即生效。` };
+          renderProxySettings();
+        }
+      });
+
+      el.detectProxyBtn.addEventListener('click', async () => {
+        if (state.proxy?.backed_off || state.proxyDetecting) return;
+        state.proxyDetecting = true;
+        state.proxyFeedback = { tone: 'info', text: '正在探测系统代理与常见本机端口并验证 Colab 连通性…' };
+        renderProxySettings();
+        try {
+          const res = await callApi('/api/proxy/detect');
+          if (res.proxy) state.proxy = res.proxy;
+          if (state.proxy?.backed_off) {
+            state.proxyCandidates = [];
+            state.proxyFeedback = null;
+            syncProxyInputsFromState(true);
+            return;
+          }
+          const cands = Array.isArray(res.candidates) ? res.candidates : [];
+          state.proxyCandidates = cands;
+          if (res.recommended?.url) {
+            el.proxyUrlInput.value = res.recommended.url;
+            state.proxyDraftEnabled = true;
+            state.proxyFeedback = {
+              tone: 'ok',
+              text: `已检测到可用代理 ${res.recommended.url}（${res.recommended.latencyMs}ms），点击「保存代理」立即生效。`,
+            };
+          } else if (cands.length > 0) {
+            el.proxyUrlInput.value = cands[0].url;
+            state.proxyFeedback = {
+              tone: 'warn',
+              text: `发现 ${cands.length} 个候选代理（可能需要用户名密码认证），请在地址中补充凭据后测试。`,
+            };
+          } else {
+            state.proxyFeedback = {
+              tone: 'warn',
+              text: '未自动检测到可用的本机代理端口，请确认代理软件已启动或手动填写地址。',
+            };
+          }
+        } catch (err) {
+          state.proxyFeedback = { tone: 'err', text: err.message || '自动检测失败' };
+        } finally {
+          state.proxyDetecting = false;
+          renderProxySettings();
+        }
+      });
+
+      el.testProxyBtn.addEventListener('click', async () => {
+        if (state.proxyTesting) return;
+        state.proxyTesting = true;
+        state.proxyFeedback = { tone: 'info', text: '正在测试到 colaboratory.googleapis.com:443 的隧道连通性…' };
+        renderProxySettings();
+        try {
+          const inputUrl = state.proxy?.backed_off ? '' : el.proxyUrlInput.value.trim();
+          const res = await callApi('/api/proxy/test', { proxy_url: inputUrl });
+          if (res.ok) {
+            state.proxyFeedback = {
+              tone: 'ok',
+              text: `连通成功：${res.url || '当前代理'} -> ${res.target || 'colaboratory.googleapis.com:443'}（${res.latencyMs || 0}ms）`,
+            };
+          } else {
+            state.proxyFeedback = {
+              tone: 'err',
+              text: res.error || '代理连通性测试失败',
+            };
+          }
+        } catch (err) {
+          state.proxyFeedback = { tone: 'err', text: err.message || '连通性测试失败' };
+        } finally {
+          state.proxyTesting = false;
+          renderProxySettings();
+        }
+      });
+
+      el.saveProxyBtn.addEventListener('click', async () => {
+        if (state.proxy?.backed_off || state.proxySaving) return;
+        state.proxySaving = true;
+        state.proxyFeedback = null;
+        renderProxySettings();
+        try {
+          const res = await callApi('/api/proxy/save', {
+            proxy_enabled: Boolean(state.proxyDraftEnabled),
+            proxy_url: el.proxyUrlInput.value.trim(),
+            proxy_bypass: el.proxyBypassInput.value.trim(),
+          });
+          if (res.ok === false) throw new Error(res.error || '保存代理设置失败');
+          if (res.proxy) state.proxy = res.proxy;
+          syncProxyInputsFromState(true);
+          state.proxyFeedback = {
+            tone: res.backed_off ? 'info' : 'ok',
+            text: res.message || '代理设置已保存',
+          };
+          showToast(res.backed_off ? '已智能退让' : '代理已保存');
+          if (state.authenticated) {
+            void syncAll({ refreshOverview: true, silent: true, manual: true });
+          }
+        } catch (err) {
+          state.proxyFeedback = { tone: 'err', text: err.message || '保存代理设置失败' };
+        } finally {
+          state.proxySaving = false;
+          renderProxySettings();
+        }
       });
 
       el.closeSettingsBtn.addEventListener('click', () => {

@@ -2,8 +2,8 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "agy-colab-panel",
   "displayName": "Colab 算力面板",
-  "version": "1.2.0",
-  "description": "在 Antigravity 原生插件窗口（并支持在开启调试端口时自动嵌入右侧「概览」面板）通过 OAuth 2.0 查看 Google Colab 订阅与精确剩余 CU 余额、监控实例 RAM/GPU 占用并自动保活及排队抢算力。",
+  "version": "1.3.0",
+  "description": "在 Antigravity 原生插件窗口（并支持在开启调试端口时自动嵌入右侧「概览」面板）通过 OAuth 2.0 查看 Google Colab 订阅与精确剩余 CU 余额、监控实例 RAM/GPU 占用、4 分钟后台保活、排队抢算力，并内置支持外部智能退让的免 TUN 代理引擎。",
   "repository": "https://github.com/cyscjl/agy-colab-panel",
   "logo": "assets/logo.svg"
 }

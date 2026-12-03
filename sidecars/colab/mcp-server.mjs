@@ -223,7 +223,7 @@ rl.on('line', async (line) => {
         capabilities: { tools: {} },
         serverInfo: {
           name: 'agy-colab-panel-sniper',
-          version: '1.2.0',
+          version: '1.3.0',
         },
       });
       return;

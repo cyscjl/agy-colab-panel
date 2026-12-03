@@ -1,8 +1,8 @@
 # Colab 算力面板（Antigravity 2.0 原生插件窗口 & 概览面板）
 
-基于 Antigravity 2.0 官方 UI Extension（Sidecar）规范编写，无需 Python、无需 `npm install`，直接复用 Antigravity 内置 Node.js 与 `sidecar_sdk`。默认支持在**原生插件窗口**零依赖完整使用（无需 `DevToolsActivePort`），同时提供**一键「概览嵌入」开关**、**4 分钟独立后台保活**、**内置 AI MCP 抢算力接管**以及**一键热更新**。
+基于 Antigravity 2.0 官方 UI Extension（Sidecar）规范编写，无需 Python、无需 `npm install`，直接复用 Antigravity 内置 Node.js 与 `sidecar_sdk`。默认支持在**原生插件窗口**零依赖完整使用（无需 `DevToolsActivePort`），同时提供**一键「概览嵌入」开关**、**免 TUN 独立代理（含外部智能退让）**、**4 分钟独立后台保活**、**内置 AI MCP 抢算力接管**以及**一键热更新**。
 
-![Colab 算力面板界面预览](assets/preview.jpg)
+![Colab 算力面板界面预览](assets/preview.png)
 
 ## 核心功能
 
@@ -19,6 +19,9 @@
   - 支持所有可用 GPU / TPU / CPU 规格（`A100`、`H100`、`L4`、`T4`、`G4`、`V5E1`、`V6E1`、`CPU` 及标准/高内存）与自定义轮询间隔（15~300 秒，遇 429 自动退避），提供实时滚动日志与抢到算力后的声音提醒。
 - **版本检测与一键热更新**：
   - 面板底部常驻 GitHub Release 检测与**一键热更新**（支持 SHA-256 校验、自动保留 `client_secret.json`，并在检测到未提交 Git 工作区时自动跳过覆盖保护）。
+- **免 TUN 独立代理与外部智能退让**：
+  - 移植零依赖 HTTP / HTTPS / SOCKS5 代理隧道引擎与 RFC 6455 WebSocket 代理隧道，覆盖 OAuth 续期、Colab API、CU 余额、实例资源监控、4 分钟内核 WebSocket 保活心跳及 GitHub 热更新，在设置页支持**一键自动检测**与**连通性测试**，保存后即时生效无需重启客户端。
+  - **智能退让机制**：自动识别 `agy-powertools` 免 TUN（实时读取 `settings.json` 与进程标记）以及其他免 TUN 插件 / 启动器注入的进程代理环境变量（`HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`）；检测到外部免 TUN 时自动退让不重复开启本插件独立代理并直接复用该代理；未检测到且未开启独立代理时自动回退操作系统代理，不可用再直连。
 
 ## 内置 AI MCP 自动注入（`agy-colab-panel-sniper`）
 
@@ -89,6 +92,20 @@ git clone https://github.com/cyscjl/agy-colab-panel.git "$env:USERPROFILE\.gemin
 
 ### 3. 开启「概览嵌入」会和 `agy-powertools` 等插件冲突吗？
 不会。本插件支持不装 `agy-powertools` 独立使用；若同时安装了 `agy-powertools`，开启时会跳过已存在调试参数的快捷方式及 powertools 专用快捷方式，关闭时也**仅还原由本插件写入过的快捷方式**，不会误删外部配置。
+
+### 4. 不开全局 TUN 也能获取 Colab 数据和保活吗？和 Powertools 等免 TUN 插件冲突吗？
+可以，且互不冲突。本插件内置零依赖的 HTTP / HTTPS / SOCKS5 与 RFC 6455 WebSocket 代理隧道，按以下优先级自动路由：
+1. **外部免 TUN 智能退让（最高优先级）**：若检测到 `agy-powertools` 已开启免 TUN（实时读取其 `settings.json` 与进程标记），或检测到其他免 TUN 插件 / 启动器向客户端注入了 `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY`，本插件会自动退让，不重复开启独立代理并直接复用该代理；
+2. **本插件独立代理**：未检测到外部免 TUN 时，可在面板右上角 **⚙ 设置 → 独立代理（免 TUN）** 中点击 **自动检测** 与 **测试连通** 并开启，保存后即时生效无需重启 Antigravity；
+3. **系统代理自动回退 → 直连**：上述均未开启时，会自动探测操作系统代理尝试转发，不可达或未开启则自动直连。
+
+## 更新日志
+
+### v1.3.0
+- **新增免 TUN 独立代理与外部智能退让**：移植零依赖 HTTP / HTTPS / SOCKS5 代理隧道引擎与 RFC 6455 WebSocket 保活隧道，覆盖 OAuth 续期、Colab API、CU 余额、实例资源监控、4 分钟内核 WebSocket 心跳与 GitHub 热更新。
+- **支持一键自动检测与连通性测试**：设置页新增「独立代理（免 TUN）」卡片，自动探测系统代理、环境变量与常见本地代理端口（`7897` / `7890` / `10808` / `10809` / `1080` / `20171`），直连验证 `colaboratory.googleapis.com:443` 连通性与延迟，保存即生效无需重启。
+- **智能退让与多插件兼容**：自动识别 `agy-powertools` 免 TUN 以及其他免 TUN 插件注入的进程代理环境变量，检测到即自动退让并直接复用，避免重复配置冲突；未开启时自动回退系统代理，不可用再直连。
+- **加固 SOCKS5 兼容性**：在 `sidecar.json` 显式设置 `NODE_USE_ENV_PROXY=0`，避免外部注入 `socks5://` 代理环境变量时 Node.js 内置客户端报错。
 
 ## 调试日志
 插件运行状态、4 分钟后台保活心跳、排队抢算力记录与 MCP 桥接日志均会实时写入 Sidecar 日志文件：
