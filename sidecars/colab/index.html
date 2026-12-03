@@ -16,198 +16,624 @@
       --ag-muted: var(--muted-foreground, #8b8b94);
       --ag-primary: var(--primary, #2563eb);
       --ag-primary-fg: var(--primary-foreground, #ffffff);
-      --ag-green: #16a34a;
-      --ag-amber: #f59e0b;
-      --ag-red: #ef4444;
+      --ag-green: #34d399;
+      --ag-amber: #fbbf24;
+      --ag-red: #f87171;
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     [hidden] { display: none !important; }
 
     body {
-      padding: 16px;
+      padding: 12px;
       background: var(--ag-bg);
       color: var(--ag-fg);
-      font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
       -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 680px;
+      margin: 0 auto;
     }
 
     .card {
       border: 1px solid var(--ag-border);
       background: var(--ag-card);
-      border-radius: 12px;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .badge-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--ag-muted);
-    }
-
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--ag-amber);
-      flex-shrink: 0;
-    }
-    .dot.healthy { background: var(--ag-green); }
-
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      padding: 2px 8px;
-      border-radius: 999px;
-      font-size: 11px;
-      background: var(--ag-secondary);
-      color: var(--ag-muted);
-      font-variant-numeric: tabular-nums;
-    }
-    .pill.ok {
-      background: rgba(22, 163, 74, 0.15);
-      color: #34d399;
-    }
-
-    h1 {
-      font-size: 14px;
-      font-weight: 600;
-      line-height: 1.45;
-    }
-
-    p {
-      font-size: 12px;
-      color: var(--ag-muted);
-      line-height: 1.55;
-    }
-
-    .update-box {
-      border-top: 1px solid var(--ag-border);
-      padding-top: 12px;
+      border-radius: 10px;
+      padding: 11px 12px;
       display: flex;
       flex-direction: column;
       gap: 9px;
     }
 
-    .actions {
+    .row {
       display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
       align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
     }
 
-    button, a.btn {
+    .row-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+
+    .row-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex: none;
+    }
+
+    .title-main {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .ver-tag {
+      font-size: 10.5px;
+      color: var(--ag-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .sec-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ag-muted);
+      letter-spacing: 0.01em;
+    }
+
+    .muted {
+      color: var(--ag-muted);
+      font-size: 11.5px;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ag-muted);
+      flex-shrink: 0;
+    }
+    .dot.online {
+      background: var(--ag-green);
+      box-shadow: 0 0 6px rgba(52, 211, 153, 0.5);
+    }
+    .dot.queuing {
+      background: var(--ag-amber);
+      box-shadow: 0 0 6px rgba(251, 191, 36, 0.55);
+    }
+    .dot.error {
+      background: var(--ag-red);
+      box-shadow: 0 0 6px rgba(248, 113, 113, 0.5);
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 21px;
+      padding: 0 7px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 500;
+      background: color-mix(in srgb, var(--ag-secondary) 90%, transparent);
+      color: var(--ag-fg);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .pill[data-tone="pro"] {
+      background: rgba(251, 191, 36, 0.16);
+      color: var(--ag-amber);
+    }
+    .pill[data-tone="proplus"],
+    .pill[data-tone="success"] {
+      background: rgba(52, 211, 153, 0.16);
+      color: var(--ag-green);
+    }
+    .pill[data-tone="cu"],
+    .pill[data-tone="active"] {
+      background: color-mix(in srgb, var(--ag-primary) 16%, transparent);
+      color: var(--ag-primary);
+    }
+    .pill[data-tone="cu-warn"],
+    .pill[data-tone="warning"] {
+      background: rgba(251, 191, 36, 0.16);
+      color: var(--ag-amber);
+    }
+    .pill[data-tone="muted"] {
+      color: var(--ag-muted);
+      font-weight: 400;
+    }
+
+    .btn {
+      position: relative;
       appearance: none;
-      border: 0;
-      border-radius: 8px;
-      padding: 8px 14px;
+      height: 25px;
+      min-width: 42px;
+      padding: 0 9px;
+      border-radius: 7px;
+      border: 1px solid color-mix(in srgb, var(--ag-border) 90%, transparent);
+      background: color-mix(in srgb, var(--ag-secondary) 75%, transparent);
+      color: var(--ag-fg);
       font: inherit;
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 500;
       cursor: pointer;
-      text-decoration: none;
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      gap: 5px;
+      white-space: nowrap;
+      text-decoration: none;
+      transition: background 120ms ease, opacity 120ms ease, border-color 120ms ease;
+    }
+    .btn:hover:not(:disabled) {
+      background: var(--ag-secondary);
+    }
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    .btn-sm {
+      height: 22px;
+      min-width: 36px;
+      padding: 0 7px;
+      font-size: 11px;
+      border-radius: 6px;
+    }
+    .btn-primary {
       background: var(--ag-primary);
       color: var(--ag-primary-fg);
-      transition: opacity 120ms ease;
+      border-color: transparent;
     }
-    button:hover:not(:disabled), a.btn:hover { opacity: 0.9; }
-    button:disabled { opacity: 0.55; cursor: default; }
-    button.secondary, a.btn.secondary {
-      background: var(--ag-secondary);
+    .btn-primary:hover:not(:disabled) {
+      opacity: 0.9;
+      background: var(--ag-primary);
+    }
+    .btn-danger {
+      background: rgba(248, 113, 113, 0.14);
+      color: var(--ag-red);
+      border-color: rgba(248, 113, 113, 0.28);
+    }
+    .btn-danger:hover:not(:disabled) {
+      background: rgba(248, 113, 113, 0.24);
+    }
+    .btn-active {
+      border-color: color-mix(in srgb, var(--ag-primary) 55%, transparent);
+      background: color-mix(in srgb, var(--ag-primary) 16%, transparent);
+      color: var(--ag-primary);
+    }
+    .btn-warn {
+      border-color: rgba(251, 191, 36, 0.35);
+      background: rgba(251, 191, 36, 0.14);
+      color: var(--ag-amber);
+    }
+    .btn-warn:hover:not(:disabled) {
+      background: rgba(251, 191, 36, 0.22);
+    }
+    .btn-full {
+      width: 100%;
+      height: 31px;
+      font-size: 12px;
+    }
+
+    .upd-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ag-green);
+      display: inline-block;
+    }
+
+    .toast {
+      font-size: 11px;
+      color: var(--ag-green);
+      font-weight: 500;
+    }
+
+    .banner-err {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(248, 113, 113, 0.12);
+      border: 1px solid rgba(248, 113, 113, 0.25);
+      color: var(--ag-red);
+      font-size: 11.5px;
+      line-height: 1.5;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      word-break: break-word;
+    }
+
+    .banner-warn {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: rgba(251, 191, 36, 0.12);
+      border: 1px solid rgba(251, 191, 36, 0.25);
+      color: var(--ag-amber);
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+
+    .input, .select, .textarea {
+      width: 100%;
+      border-radius: 7px;
+      border: 1px solid var(--ag-border);
+      background: color-mix(in srgb, var(--ag-secondary) 70%, transparent);
+      color: var(--ag-fg);
+      font: inherit;
+      font-size: 11.5px;
+      padding: 6px 8px;
+      outline: none;
+    }
+    .input:focus, .select:focus, .textarea:focus {
+      border-color: var(--ag-primary);
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--ag-primary) 45%, transparent);
+    }
+    .select option {
+      background: var(--background, #121216);
+      color: var(--foreground, #f4f4f6);
+    }
+    .textarea {
+      min-height: 66px;
+      resize: vertical;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.4;
+    }
+
+    .links-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      color: var(--ag-muted);
+    }
+    .links-row a {
+      color: var(--ag-primary);
+      text-decoration: none;
+    }
+    .links-row a:hover {
+      text-decoration: underline;
+    }
+
+    .rt-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .rt-item {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 8px 9px;
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--ag-secondary) 55%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 75%, transparent);
+    }
+
+    .res-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .res-pill {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      white-space: nowrap;
+      background: color-mix(in srgb, var(--ag-secondary) 92%, transparent);
       color: var(--ag-fg);
     }
 
-    .meta {
-      font-size: 11.5px;
+    .res-bar {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 2.5px;
+      background: var(--ag-primary);
+      transition: width 220ms ease;
+    }
+    .res-pill[data-tone="warning"] .res-bar { background: var(--ag-amber); }
+    .res-pill[data-tone="critical"] .res-bar { background: var(--ag-red); }
+
+    .meta-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 11px;
       color: var(--ag-muted);
       font-variant-numeric: tabular-nums;
-      line-height: 1.5;
     }
-    .meta.available { color: #34d399; font-weight: 500; }
-    .meta.error { color: #f87171; }
+
+    .queue-logs {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      max-height: 112px;
+      overflow-y: auto;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: color-mix(in srgb, var(--ag-secondary) 50%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 65%, transparent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 10.5px;
+      line-height: 1.45;
+    }
+
+    .log-line {
+      color: var(--ag-muted);
+      word-break: break-word;
+    }
+    .log-line[data-level="success"] { color: var(--ag-green); }
+    .log-line[data-level="warn"] { color: var(--ag-amber); }
+    .log-line[data-level="error"] { color: var(--ag-red); }
 
     .update-notes {
-      padding: 9px 11px;
-      border-radius: 8px;
-      background: var(--ag-secondary);
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: color-mix(in srgb, var(--ag-secondary) 65%, transparent);
       color: var(--ag-muted);
-      font: 11.5px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+      font: 11px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
-      max-height: 180px;
+      max-height: 150px;
       overflow-y: auto;
     }
+
+    .meta-feedback {
+      font-size: 11px;
+      color: var(--ag-muted);
+      line-height: 1.45;
+      font-variant-numeric: tabular-nums;
+    }
+    .meta-feedback.available { color: var(--ag-green); font-weight: 500; }
+    .meta-feedback.error { color: var(--ag-red); }
   </style>
 </head>
 <body>
-  <section class="card">
-    <div class="badge-row">
-      <div class="badge">
-        <span class="dot" id="statusDot"></span>
-        <span id="pluginHeader">Colab 算力面板</span>
+  <div class="app">
+    <!-- 顶部账号与状态卡片 -->
+    <section class="card" id="headerCard">
+      <div class="row">
+        <div class="row-left">
+          <span class="dot" id="statusDot"></span>
+          <span class="title-main" id="pluginTitle">Colab 算力面板</span>
+          <span class="ver-tag" id="pluginVersion"></span>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="btn btn-sm" id="refreshBtn" disabled>刷新</button>
+          <button type="button" class="btn btn-sm" id="settingsToggleBtn">配置</button>
+          <button type="button" class="btn btn-sm" id="updateToggleBtn">更新<span class="upd-dot" id="updateDot" hidden></span></button>
+        </div>
       </div>
-      <span class="pill" id="authPill">检查状态中...</span>
-    </div>
 
-    <h1 id="statusTitle">正在连接后台服务...</h1>
-    <p id="statusDesc">算力余额、实例监控与排队抢算力已直接嵌入对话窗口右侧「概览」面板底部。</p>
-
-    <div class="update-box">
-      <div class="actions">
-        <button type="button" id="checkBtn" class="secondary">检查插件更新</button>
-        <button type="button" id="installBtn" hidden>立即更新</button>
-        <a id="releaseLink" class="btn secondary" href="https://github.com/cyscjl/agy-colab-panel/releases" target="_blank" rel="noopener noreferrer">打开下载页</a>
+      <div class="row" id="accountStatusRow" style="flex-wrap:wrap;">
+        <div class="row-left" id="accountBadges">
+          <span class="muted">正在连接后台服务...</span>
+        </div>
+        <div class="row-actions">
+          <span class="toast" id="toastEl" hidden></span>
+          <button type="button" class="btn btn-sm" id="overviewEmbedBtn" hidden title="一键为 Antigravity 快捷方式添加/移除调试参数，控制右侧「概览」嵌入">概览嵌入: 关</button>
+        </div>
       </div>
-      <div class="meta" id="updateFeedback">点击上方按钮可检测 GitHub 最新发行版。</div>
+
+      <div class="banner-warn" id="overviewEmbedHint" hidden></div>
+      <div class="banner-warn" id="disconnectBanner" hidden></div>
+      <div class="banner-err" id="errorBanner" hidden></div>
+    </section>
+
+    <!-- OAuth 凭证配置抽屉 -->
+    <section class="card" id="settingsCard" hidden>
+      <div class="row">
+        <span class="sec-title" id="oauthCredLabel">OAuth 凭证 (未配置)</span>
+        <button type="button" class="btn btn-sm btn-danger" id="logoutBtn" hidden>退出登录</button>
+      </div>
+      <div class="links-row">
+        <span>申请直达:</span>
+        <a href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" data-external-url="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com">1.启用API</a>
+        <span>·</span>
+        <a href="https://console.cloud.google.com/auth/audience" data-external-url="https://console.cloud.google.com/auth/audience">2.测试用户</a>
+        <span>·</span>
+        <a href="https://console.cloud.google.com/auth/scopes" data-external-url="https://console.cloud.google.com/auth/scopes">3.权限范围</a>
+        <span>·</span>
+        <a href="https://console.cloud.google.com/apis/credentials/oauthclient" data-external-url="https://console.cloud.google.com/apis/credentials/oauthclient">4.桌面凭证</a>
+      </div>
+      <textarea class="textarea" id="secretJsonInput" placeholder="粘贴从 Google Cloud 下载的桌面端 client_secret.json 全文"></textarea>
+      <input class="input" id="projectIdInput" type="text" placeholder="Quota Project ID (可选)" />
+      <div class="row" style="justify-content:flex-end;">
+        <button type="button" class="btn btn-primary" id="saveConfigBtn">保存配置</button>
+      </div>
+    </section>
+
+    <!-- 插件更新抽屉 -->
+    <section class="card" id="updateCard" hidden>
+      <div class="row">
+        <span class="sec-title">插件版本与更新</span>
+        <button type="button" class="btn btn-sm" id="closeUpdateBtn">收起</button>
+      </div>
+      <div class="row-left" style="gap:6px;">
+        <button type="button" class="btn btn-sm" id="checkUpdateBtn">检查插件更新</button>
+        <button type="button" class="btn btn-sm btn-primary" id="installUpdateBtn" hidden>立即更新</button>
+        <a class="btn btn-sm" id="releaseLink" href="https://github.com/cyscjl/agy-colab-panel/releases" data-external-url="https://github.com/cyscjl/agy-colab-panel/releases">打开下载页</a>
+      </div>
+      <div class="meta-feedback" id="updateFeedback">点击上方按钮可检测 GitHub 最新发行版。</div>
       <pre class="update-notes" id="updateNotes" hidden></pre>
-    </div>
-  </section>
+    </section>
+
+    <!-- 未登录卡片 -->
+    <section class="card" id="loginCard" hidden>
+      <button type="button" class="btn btn-primary btn-full" id="loginBtn" disabled>使用 Google 账号登录</button>
+      <div class="row" id="authUrlRow" hidden>
+        <span class="muted">浏览器未弹出？</span>
+        <button type="button" class="btn btn-sm" id="copyAuthUrlBtn">复制授权链接</button>
+      </div>
+    </section>
+
+    <!-- 运行中实例卡片 -->
+    <section class="card" id="runtimesCard" hidden>
+      <div class="row">
+        <div class="row-left">
+          <span class="sec-title">运行中实例</span>
+          <span class="pill" data-tone="muted" id="rtCountPill">0 台</span>
+        </div>
+        <button type="button" class="btn btn-sm" id="keepAliveToggleBtn" title="自动检测空闲实例并保活续期">自动保活: 开</button>
+      </div>
+      <div class="rt-list" id="runtimesList"></div>
+    </section>
+
+    <!-- 排队抢算力卡片 -->
+    <section class="card" id="queueCard" hidden>
+      <div class="row">
+        <span class="sec-title">排队抢算力</span>
+        <span class="pill" data-tone="muted" id="queueBadgePill">空闲</span>
+      </div>
+      <div class="row" style="gap:6px;">
+        <select class="select" id="specSelect" style="flex:1;min-width:0;"></select>
+        <input class="input" id="intervalInput" type="number" min="15" max="300" value="30" title="轮询间隔(秒)" style="width:54px;text-align:center;flex:none;" />
+        <button type="button" class="btn btn-primary" id="queueActionBtn" style="flex:none;">抢算力</button>
+      </div>
+      <div id="queueStatusBox" hidden style="display:flex;flex-direction:column;gap:6px;">
+        <div class="row muted" style="font-size:11px;">
+          <span id="queueStatusText" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">空闲</span>
+          <span id="queueAttemptsText" style="flex:none;">#0</span>
+        </div>
+        <div class="queue-logs" id="queueLogsBox" hidden></div>
+      </div>
+    </section>
+  </div>
 
   <script>
     (() => {
-      const statusDot = document.getElementById('statusDot');
-      const pluginHeader = document.getElementById('pluginHeader');
-      const authPill = document.getElementById('authPill');
-      const statusTitle = document.getElementById('statusTitle');
-      const statusDesc = document.getElementById('statusDesc');
-      const checkBtn = document.getElementById('checkBtn');
-      const installBtn = document.getElementById('installBtn');
-      const releaseLink = document.getElementById('releaseLink');
-      const updateFeedback = document.getElementById('updateFeedback');
-      const updateNotes = document.getElementById('updateNotes');
+      const STORAGE_SPEC_KEY = 'colab-native-selected-spec';
+      const STORAGE_INTERVAL_KEY = 'colab-native-interval-sec';
+      const USD_PER_CU = 0.0999;
 
-      let currentVersion = '';
-      let releasesUrl = 'https://github.com/cyscjl/agy-colab-panel/releases';
-      let latestReleaseUrl = '';
-      let checking = false;
-      let installing = false;
-      let latestUpdate = null;
-      let didAutoCheck = false;
-      let failCount = 0;
+      const el = {
+        statusDot: document.getElementById('statusDot'),
+        pluginTitle: document.getElementById('pluginTitle'),
+        pluginVersion: document.getElementById('pluginVersion'),
+        refreshBtn: document.getElementById('refreshBtn'),
+        settingsToggleBtn: document.getElementById('settingsToggleBtn'),
+        updateToggleBtn: document.getElementById('updateToggleBtn'),
+        updateDot: document.getElementById('updateDot'),
+        accountBadges: document.getElementById('accountBadges'),
+        toastEl: document.getElementById('toastEl'),
+        overviewEmbedBtn: document.getElementById('overviewEmbedBtn'),
+        overviewEmbedHint: document.getElementById('overviewEmbedHint'),
+        disconnectBanner: document.getElementById('disconnectBanner'),
+        errorBanner: document.getElementById('errorBanner'),
+        settingsCard: document.getElementById('settingsCard'),
+        oauthCredLabel: document.getElementById('oauthCredLabel'),
+        logoutBtn: document.getElementById('logoutBtn'),
+        secretJsonInput: document.getElementById('secretJsonInput'),
+        projectIdInput: document.getElementById('projectIdInput'),
+        saveConfigBtn: document.getElementById('saveConfigBtn'),
+        updateCard: document.getElementById('updateCard'),
+        closeUpdateBtn: document.getElementById('closeUpdateBtn'),
+        checkUpdateBtn: document.getElementById('checkUpdateBtn'),
+        installUpdateBtn: document.getElementById('installUpdateBtn'),
+        releaseLink: document.getElementById('releaseLink'),
+        updateFeedback: document.getElementById('updateFeedback'),
+        updateNotes: document.getElementById('updateNotes'),
+        loginCard: document.getElementById('loginCard'),
+        loginBtn: document.getElementById('loginBtn'),
+        authUrlRow: document.getElementById('authUrlRow'),
+        copyAuthUrlBtn: document.getElementById('copyAuthUrlBtn'),
+        runtimesCard: document.getElementById('runtimesCard'),
+        rtCountPill: document.getElementById('rtCountPill'),
+        keepAliveToggleBtn: document.getElementById('keepAliveToggleBtn'),
+        runtimesList: document.getElementById('runtimesList'),
+        queueCard: document.getElementById('queueCard'),
+        queueBadgePill: document.getElementById('queueBadgePill'),
+        specSelect: document.getElementById('specSelect'),
+        intervalInput: document.getElementById('intervalInput'),
+        queueActionBtn: document.getElementById('queueActionBtn'),
+        queueStatusBox: document.getElementById('queueStatusBox'),
+        queueStatusText: document.getElementById('queueStatusText'),
+        queueAttemptsText: document.getElementById('queueAttemptsText'),
+        queueLogsBox: document.getElementById('queueLogsBox'),
+      };
 
-      function syncReleaseHref() {
-        const url = latestReleaseUrl || releasesUrl;
-        if (/^https:\/\//i.test(url)) {
-          releaseLink.href = url;
-        }
-      }
+      const state = {
+        pluginName: 'Colab 算力面板',
+        version: '',
+        releasesUrl: 'https://github.com/cyscjl/agy-colab-panel/releases',
+        latestReleaseUrl: '',
+        showSettings: false,
+        showUpdate: false,
+        loading: false,
+        connected: false,
+        failCount: 0,
+        authenticated: false,
+        hasClientId: false,
+        clientIdPreview: '',
+        quotaProjectId: '',
+        loginState: 'idle',
+        authUrl: '',
+        error: '',
+        needsReauth: false,
+        permPending: false,
+        permRetryCount: 0,
+        subscription: {},
+        ccuInfo: null,
+        hasBalanceScope: false,
+        runtimes: [],
+        specs: [],
+        keepAliveEnabled: true,
+        selectedSpecKey: (() => {
+          try { return localStorage.getItem(STORAGE_SPEC_KEY) || ''; } catch { return ''; }
+        })(),
+        intervalSec: (() => {
+          try {
+            const v = Number(localStorage.getItem(STORAGE_INTERVAL_KEY));
+            return Number.isFinite(v) && v >= 15 && v <= 300 ? v : 30;
+          } catch {
+            return 30;
+          }
+        })(),
+        queue: { running: false, attempts: 0, status_text: '空闲', logs: [] },
+        wasQueueRunning: false,
+        latestUpdate: null,
+        checkingUpdate: false,
+        installingUpdate: false,
+        didAutoCheckUpdate: false,
+        overviewEmbed: null,
+        overviewEmbedBusy: false,
+        overviewEmbedMessage: '',
+      };
+
+      el.intervalInput.value = String(state.intervalSec);
+
+      let toastTimer = null;
+      let queuePollTimer = null;
+      let authPollTimer = null;
+      let permRetryTimer = null;
+      let lastFocusSyncAt = 0;
+      let lastSpecsSig = '';
+      let lastProjectIdSynced = null;
 
       async function callApi(path, body = {}) {
         const fetcher =
@@ -227,6 +653,109 @@
         return data;
       }
 
+      async function openExternal(url) {
+        if (!url) return;
+        try {
+          const res = await callApi('/api/open-url', { url });
+          if (res && res.ok) return;
+        } catch {}
+        try {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        } catch {}
+      }
+
+      function showToast(msg) {
+        el.toastEl.textContent = msg;
+        el.toastEl.hidden = !msg;
+        clearTimeout(toastTimer);
+        if (msg) {
+          toastTimer = setTimeout(() => {
+            el.toastEl.hidden = true;
+            el.toastEl.textContent = '';
+          }, 2400);
+        }
+      }
+
+      function playBeep() {
+        try {
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(660, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(990, ctx.currentTime + 0.16);
+          gain.gain.setValueAtTime(0.08, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.36);
+        } catch {}
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function specKey(s) {
+        return `${s.variant}|${s.accelerator}|${s.shape}`;
+      }
+
+      function formatTier(sub = {}) {
+        const raw = String(sub.tier || sub.subscriptionTier || sub.plan || '').toUpperCase();
+        if (raw.includes('PRO_PLUS') || raw.includes('PRO+')) return { label: 'PRO+', tone: 'proplus' };
+        if (raw.includes('PRO')) return { label: 'PRO', tone: 'pro' };
+        if (raw.includes('FREE')) return { label: 'FREE', tone: 'free' };
+        return { label: raw || '已登录', tone: 'free' };
+      }
+
+      function formatShapeLabel(rawShape) {
+        const s = String(rawShape || 'STANDARD').replace(/^SHAPE_/, '');
+        return s === 'HIGHMEM' ? '高内存' : s === 'STANDARD' ? '标准' : s;
+      }
+
+      function parseRegionFromUrl(url = '') {
+        const m = String(url).match(/\.([a-z]+-[a-z]+\d+)\.prod\.r\.colab\.dev/i);
+        if (!m) return null;
+        const code = m[1].toLowerCase();
+        const map = {
+          'asia-southeast1': '新加坡',
+          'asia-east1': '台湾',
+          'asia-northeast1': '东京',
+          'asia-northeast3': '首尔',
+          'asia-south1': '孟买',
+          'us-central1': '美中',
+          'us-west1': '美西',
+          'us-west4': '美西',
+          'us-east1': '美东',
+          'us-east4': '美东',
+          'europe-west1': '比利时',
+          'europe-west4': '荷兰',
+        };
+        return { code, label: map[code] || code };
+      }
+
+      function formatDurationShort(ms) {
+        if (!Number.isFinite(ms) || ms < 0) return '0m';
+        const totalMin = Math.floor(ms / 60000);
+        if (totalMin < 1) return '<1m';
+        const h = Math.floor(totalMin / 60);
+        const m = totalMin % 60;
+        return h > 0 ? `${h}h ${m}m` : `${m}m`;
+      }
+
+      function formatClockTime(iso) {
+        if (!iso) return '';
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return '';
+        return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+      }
+
       function formatCheckTime(ts) {
         if (!ts) return '';
         const d = new Date(ts);
@@ -234,193 +763,937 @@
         return d.toLocaleString('zh-CN', { hour12: false });
       }
 
-      function renderUpdateState(res, checkedAt = 0) {
-        latestUpdate = res;
-        checkBtn.disabled = checking || installing;
-        checkBtn.textContent = checking ? '正在检查更新…' : '检查插件更新';
+      function formatGiB(bytes, digits = 1) {
+        if (!Number.isFinite(bytes) || bytes < 0) return '-';
+        const gib = bytes / (1024 ** 3);
+        return gib >= 10 && digits === 1 ? gib.toFixed(0) : gib.toFixed(digits);
+      }
 
-        if (!res) {
-          installBtn.hidden = true;
-          updateNotes.hidden = true;
+      function toneForPct(pct) {
+        if (!Number.isFinite(pct)) return 'ok';
+        return pct >= 90 ? 'critical' : pct >= 75 ? 'warning' : 'ok';
+      }
+
+      function estimateSpecRate(accelRaw, shapeRaw) {
+        const accel = String(accelRaw || 'NONE').replace(/^ACCELERATOR_TYPE_/, '').toUpperCase();
+        const shape = String(shapeRaw || 'STANDARD').replace(/^SHAPE_/, '').toUpperCase();
+        const high = shape === 'HIGHMEM';
+        const table = {
+          NONE: high ? 0.11 : 0.07,
+          CPU: high ? 0.11 : 0.07,
+          T4: high ? 1.58 : 1.47,
+          L4: high ? 2.45 : 2.32,
+          G4: high ? 2.65 : 2.50,
+          V100: high ? 5.36 : 5.05,
+          A100: high ? 13.11 : 6.86,
+          H100: high ? 16.50 : 15.30,
+          V28: 1.76,
+          V5E1: 1.61,
+          V6E1: 2.10,
+        };
+        const cuPerHour = table[accel] ?? (high ? 2.0 : 1.5);
+        return { cuPerHour, usdPerHour: cuPerHour * USD_PER_CU };
+      }
+
+      function renderHeader() {
+        el.pluginTitle.textContent = state.pluginName;
+        el.pluginVersion.textContent = state.version ? `v${state.version}` : '';
+
+        if (state.failCount >= 2) {
+          el.statusDot.className = 'dot error';
+        } else if (state.queue?.running) {
+          el.statusDot.className = 'dot queuing';
+        } else if (state.authenticated) {
+          el.statusDot.className = 'dot online';
+        } else {
+          el.statusDot.className = 'dot';
+        }
+
+        el.refreshBtn.disabled = Boolean(state.loading || !state.authenticated);
+        el.refreshBtn.textContent = state.loading ? '同步中' : '刷新';
+        el.settingsToggleBtn.textContent = state.showSettings ? '收起' : '配置';
+        el.settingsToggleBtn.classList.toggle('btn-active', state.showSettings);
+        el.updateToggleBtn.classList.toggle('btn-active', state.showUpdate);
+        el.updateDot.hidden = !(state.latestUpdate && state.latestUpdate.status === 'available');
+
+        if (!state.connected && state.failCount === 0) {
+          el.accountBadges.innerHTML = '<span class="muted">正在连接后台服务...</span>';
+        } else if (state.authenticated) {
+          const tier = formatTier(state.subscription);
+          const ccu = state.ccuInfo;
+          let balanceHtml = '';
+          if (ccu?.ok && ccu.balance != null) {
+            const bal = Number(ccu.balance);
+            const balStr = bal >= 100 ? bal.toFixed(1) : bal.toFixed(2);
+            const rate = Number(ccu.hourly_rate || 0);
+            const etaPart = rate > 0 && bal > 0 ? ` · 预计还可用 ${(bal / rate).toFixed(1)}h` : '';
+            const tip = `剩余计算单元: ${bal.toFixed(2)} CU | 当前消耗速率: ${rate.toFixed(2)} CU/h${etaPart}${ccu.stale ? ' (缓存)' : ''}`;
+            balanceHtml = `<span class="pill" data-tone="${bal < 10 ? 'cu-warn' : 'cu'}" title="${escapeHtml(tip)}">剩余 ${escapeHtml(balStr)} CU</span>`;
+          } else if (ccu?.needs_reauth || !state.hasBalanceScope) {
+            balanceHtml = '<span class="muted" title="请退出后重新登录即可显示精确剩余 CU 余额">需重登查余额</span>';
+          } else if (ccu?.error) {
+            balanceHtml = `<span class="muted" title="${escapeHtml(ccu.error)}">余额未返回</span>`;
+          }
+          el.accountBadges.innerHTML = `<span class="pill" data-tone="${tier.tone}">${escapeHtml(tier.label)}</span>${balanceHtml}`;
+        } else {
+          el.accountBadges.innerHTML = `<span class="muted">${state.hasClientId ? '未登录 OAuth' : '需配置 OAuth 凭证'}</span>`;
+        }
+
+        if (state.failCount >= 2) {
+          el.disconnectBanner.hidden = false;
+          el.disconnectBanner.textContent =
+            '后台 Sidecar 连接中断（可能已热更新至新端口），请关闭此插件标签页后重新打开即可恢复。';
+        } else {
+          el.disconnectBanner.hidden = true;
+        }
+
+        renderOverviewEmbed();
+
+        if (state.error) {
+          el.errorBanner.hidden = false;
+          const reauthButtons =
+            state.authenticated && (state.needsReauth || state.loginState === 'pending')
+              ? `<div class="row" style="justify-content:flex-end;gap:5px;">
+                  ${state.authUrl && state.loginState === 'pending' ? '<button type="button" class="btn btn-sm" data-action="copy-auth-url">复制链接</button>' : ''}
+                  <button type="button" class="btn btn-sm btn-primary" data-action="login" ${state.loginState === 'pending' ? 'disabled' : ''}>
+                    ${state.loginState === 'pending' ? '等待浏览器授权...' : '重新授权'}
+                  </button>
+                </div>`
+              : '';
+          el.errorBanner.innerHTML = `<span>${escapeHtml(state.error)}</span>${reauthButtons}`;
+        } else {
+          el.errorBanner.hidden = true;
+          el.errorBanner.innerHTML = '';
+        }
+      }
+
+      function renderOverviewEmbed() {
+        const emb = state.overviewEmbed;
+        if (!emb) {
+          el.overviewEmbedBtn.hidden = true;
+          el.overviewEmbedHint.hidden = true;
+          return;
+        }
+        el.overviewEmbedBtn.hidden = false;
+        el.overviewEmbedBtn.disabled = state.overviewEmbedBusy;
+        el.overviewEmbedBtn.classList.remove('btn-active', 'btn-warn');
+
+        if (state.overviewEmbedBusy) {
+          el.overviewEmbedBtn.textContent = '概览嵌入: 处理中…';
+        } else if (emb.mode === 'active') {
+          el.overviewEmbedBtn.textContent = '概览嵌入: 开';
+          el.overviewEmbedBtn.classList.add('btn-active');
+          el.overviewEmbedBtn.title = '右侧「概览」面板已启用嵌入；点击关闭（仅清理本插件修改过的快捷方式，不影响外部配置）';
+        } else if (emb.mode === 'pending_restart') {
+          el.overviewEmbedBtn.textContent = '概览嵌入: 待重启';
+          el.overviewEmbedBtn.classList.add('btn-warn');
+          el.overviewEmbedBtn.title = '快捷方式已添加 --remote-debugging-port=0，重启 Antigravity 后生效；点击可关闭并撤销';
+        } else {
+          el.overviewEmbedBtn.textContent = '概览嵌入: 关';
+          el.overviewEmbedBtn.title = '一键为 Antigravity 快捷方式添加调试参数并开启右侧「概览」嵌入（不依赖 powertools）';
+        }
+
+        const hint =
+          state.overviewEmbedMessage ||
+          (emb.mode === 'pending_restart'
+            ? `已为 ${emb.patchedCount || 1} 个 Antigravity 快捷方式添加调试参数，重启客户端后右侧「概览」嵌入即自动生效（期间可直接在本窗口使用）。`
+            : '');
+        el.overviewEmbedHint.hidden = !hint;
+        if (hint) el.overviewEmbedHint.textContent = hint;
+      }
+
+      function renderSettings() {
+        el.settingsCard.hidden = !state.showSettings;
+        el.oauthCredLabel.textContent = `OAuth 凭证 (${state.hasClientId ? state.clientIdPreview : '未配置'})`;
+        el.logoutBtn.hidden = !state.authenticated;
+        if (document.activeElement !== el.projectIdInput && lastProjectIdSynced !== state.quotaProjectId) {
+          el.projectIdInput.value = state.quotaProjectId || '';
+          lastProjectIdSynced = state.quotaProjectId;
+        }
+      }
+
+      function renderLogin() {
+        el.loginCard.hidden = state.authenticated || !state.connected;
+        el.loginBtn.disabled = !state.hasClientId || state.loginState === 'pending';
+        el.loginBtn.textContent = state.loginState === 'pending' ? '等待浏览器授权...' : '使用 Google 账号登录';
+        el.authUrlRow.hidden = !state.authUrl;
+      }
+
+      function renderRuntimes() {
+        el.runtimesCard.hidden = !state.authenticated;
+        if (!state.authenticated) return;
+
+        const tier = formatTier(state.subscription);
+        const count = state.runtimes.length;
+        el.rtCountPill.textContent = `${count} 台`;
+        el.rtCountPill.setAttribute('data-tone', count > 0 ? 'success' : 'muted');
+
+        el.keepAliveToggleBtn.textContent = `自动保活: ${state.keepAliveEnabled ? '开' : '关'}`;
+        el.keepAliveToggleBtn.classList.toggle('btn-active', state.keepAliveEnabled);
+
+        if (count === 0) {
+          el.runtimesList.innerHTML = '<div class="muted" style="padding:2px 0;">当前无运行中实例，可在下方选择规格排队分配。</div>';
           return;
         }
 
-        if (res.releaseUrl) latestReleaseUrl = res.releaseUrl;
-        syncReleaseHref();
+        const now = Date.now();
+        el.runtimesList.innerHTML = state.runtimes.map((rt, idx) => {
+          const spec = rt.runtimeSpec || {};
+          const conn = rt.connectionInfo || {};
+          const jst = rt.jupyterStatus || {};
+          const res = rt.resources || {};
+          const rawAccel = String(spec.accelerator || 'NONE').replace(/^ACCELERATOR_TYPE_/, '');
+          const accel = rawAccel && rawAccel !== 'NONE' ? rawAccel : 'CPU';
+          const shape = formatShapeLabel(spec.shape);
+          const region = parseRegionFromUrl(conn.url);
+          const shortId = String(rt.name || '').replace(/^runtimes\//, '').slice(0, 12);
+
+          const startedMs = jst.started ? new Date(jst.started).getTime() : NaN;
+          const lastActMs = jst.last_activity ? new Date(jst.last_activity).getTime() : NaN;
+          const expireMs = conn.expireTime ? new Date(conn.expireTime).getTime() : NaN;
+
+          const upMs = Number.isFinite(startedMs) ? Math.max(0, now - startedMs) : null;
+          const idleMs = Number.isFinite(lastActMs) ? Math.max(0, now - lastActMs) : null;
+          const maxLifeHours = tier.label.includes('PRO') ? 24 : 12;
+          const idleReleaseMs = idleMs != null ? Math.max(0, 90 * 60000 - idleMs) : null;
+          const lifeReleaseMs = upMs != null ? Math.max(0, maxLifeHours * 3600000 - upMs) : null;
+          const idleWarn = idleMs != null && idleMs >= 20 * 60000 && !(jst.kernels > 0 && jst.connections > 0);
+          const kernels = Number(jst.kernels || 0);
+          const conns = Number(jst.connections || 0);
+
+          const memTotal = Number(res.memory?.totalBytes || 0);
+          const memFree = Number(res.memory?.freeBytes || 0);
+          const memUsed = memTotal > 0 ? Math.max(0, memTotal - memFree) : 0;
+          const memPct = memTotal > 0 ? Math.min(100, Math.round((memUsed / memTotal) * 100)) : null;
+
+          const gpu = Array.isArray(res.gpus) && res.gpus.length ? res.gpus[0] : null;
+          const vramTotal = Number(gpu?.memoryTotalBytes || 0);
+          const vramUsed = Number(gpu?.memoryUsedBytes || 0);
+          const vramPct = vramTotal > 0 ? Math.min(100, Math.round((vramUsed / vramTotal) * 100)) : null;
+          const gpuUtilRaw = typeof gpu?.gpuUtilization === 'number' ? gpu.gpuUtilization : null;
+          const gpuUtilPct =
+            gpuUtilRaw != null
+              ? Math.min(100, Math.round(gpuUtilRaw <= 1 && gpuUtilRaw > 0 ? gpuUtilRaw * 100 : gpuUtilRaw))
+              : null;
+
+          const disk = Array.isArray(res.disks) && res.disks.length ? res.disks[0]?.filesystem || res.disks[0] : null;
+          const diskTotal = Number(disk?.totalBytes || 0);
+          const diskUsed = Number(disk?.usedBytes || 0);
+          const diskPct = diskTotal > 0 ? Math.min(100, Math.round((diskUsed / diskTotal) * 100)) : null;
+
+          const resPills = [];
+          if (memPct != null) {
+            const diskTip =
+              diskTotal > 0 ? ` | 磁盘: ${formatGiB(diskUsed, 1)} / ${formatGiB(diskTotal, 0)} GB (${diskPct}%)` : '';
+            resPills.push(`
+              <div class="res-pill" data-tone="${toneForPct(memPct)}" title="系统内存 (RAM): ${formatGiB(memUsed, 2)} / ${formatGiB(memTotal, 1)} GB (${memPct}%)${escapeHtml(diskTip)}">
+                <span class="muted" style="font-size:10px;">RAM</span>
+                <span>${escapeHtml(formatGiB(memUsed, 1))}/${escapeHtml(formatGiB(memTotal, 0))}G</span>
+                <span class="res-bar" style="width:${memPct}%"></span>
+              </div>
+            `);
+          }
+          if (gpu && vramPct != null) {
+            const gpuName = gpu.name || accel;
+            const utilLabel = gpuUtilPct != null ? ` · ${gpuUtilPct}%` : '';
+            const barPct = Math.max(vramPct, gpuUtilPct || 0);
+            resPills.push(`
+              <div class="res-pill" data-tone="${toneForPct(barPct)}" title="${escapeHtml(gpuName)} 显存: ${formatGiB(vramUsed, 2)} / ${formatGiB(vramTotal, 1)} GB (${vramPct}%) | GPU 算力负载: ${gpuUtilPct ?? 0}%">
+                <span class="muted" style="font-size:10px;">GPU${escapeHtml(utilLabel)}</span>
+                <span>${escapeHtml(formatGiB(vramUsed, 1))}/${escapeHtml(formatGiB(vramTotal, 1))}G</span>
+                <span class="res-bar" style="width:${barPct}%"></span>
+              </div>
+            `);
+          } else if (diskPct != null) {
+            resPills.push(`
+              <div class="res-pill" data-tone="${toneForPct(diskPct)}" title="磁盘占用: ${formatGiB(diskUsed, 2)} / ${formatGiB(diskTotal, 1)} GB (${diskPct}%)">
+                <span class="muted" style="font-size:10px;">Disk</span>
+                <span>${escapeHtml(formatGiB(diskUsed, 1))}/${escapeHtml(formatGiB(diskTotal, 0))}G</span>
+                <span class="res-bar" style="width:${diskPct}%"></span>
+              </div>
+            `);
+          }
+
+          const rate = estimateSpecRate(accel, spec.shape);
+          const hoursRun = upMs != null ? upMs / 3600000 : null;
+          const usedCu = hoursRun != null ? hoursRun * rate.cuPerHour : null;
+          const usedUsd = hoursRun != null ? hoursRun * rate.usdPerHour : null;
+
+          const timeBadges = [];
+          if (upMs != null) {
+            const startClock = formatClockTime(jst.started);
+            const lifeTip =
+              lifeReleaseMs != null ? `，上限剩余约 ${formatDurationShort(lifeReleaseMs)} (最长 ${maxLifeHours}h)` : '';
+            timeBadges.push(
+              `<span title="启动于 ${escapeHtml(startClock)}${escapeHtml(lifeTip)}">运行 ${escapeHtml(formatDurationShort(upMs))}</span>`
+            );
+          }
+          if (usedCu != null) {
+            const cuStr = usedCu < 10 ? usedCu.toFixed(2) : usedCu.toFixed(1);
+            const usdStr = usedUsd < 0.01 && usedUsd > 0 ? '<$0.01' : `$${usedUsd.toFixed(2)}`;
+            timeBadges.push(
+              `<span style="color:var(--ag-fg);font-weight:500;" title="参考消耗速率: ~${rate.cuPerHour.toFixed(2)} CU/h ($${rate.usdPerHour.toFixed(2)}/h，按 $9.99/100 CU 折算)">~${escapeHtml(cuStr)} CU (${escapeHtml(usdStr)})</span>`
+            );
+          } else {
+            timeBadges.push(
+              `<span title="参考消耗速率 (按 $9.99/100 CU 折算)">~${rate.cuPerHour.toFixed(2)} CU/h ($${rate.usdPerHour.toFixed(2)}/h)</span>`
+            );
+          }
+          if (idleReleaseMs != null) {
+            const actClock = formatClockTime(jst.last_activity);
+            const idleStyle = idleWarn ? 'color:var(--ag-amber);font-weight:500;' : '';
+            timeBadges.push(
+              `<span style="${idleStyle}" title="最后活跃 ${escapeHtml(actClock)}（已空闲 ${escapeHtml(formatDurationShort(idleMs))}，Colab 空闲约 90m 自动释放）">闲置 ~${escapeHtml(formatDurationShort(idleReleaseMs))}</span>`
+            );
+          } else if (Number.isFinite(expireMs) && expireMs > now) {
+            timeBadges.push(
+              `<span title="连接 Token 刷新时间 ${escapeHtml(formatClockTime(conn.expireTime))}">凭证 ${escapeHtml(formatDurationShort(expireMs - now))}</span>`
+            );
+          }
+          if (jst.started) {
+            const kStyle = kernels > 0 ? 'color:var(--ag-green);' : '';
+            timeBadges.push(
+              `<span style="${kStyle}" title="Jupyter 活跃内核数: ${kernels}，连接数: ${conns}">内核 ${kernels}</span>`
+            );
+          }
+
+          return `
+            <div class="rt-item">
+              <div class="row">
+                <div class="row-left" style="font-weight:600;" title="实例 ID: ${escapeHtml(shortId || rt.name || '-')} | 费率: ~${rate.cuPerHour.toFixed(2)} CU/h ($${rate.usdPerHour.toFixed(2)}/h)">
+                  <span class="dot online"></span>
+                  <span>${escapeHtml(accel)}</span>
+                  <span class="pill">${escapeHtml(shape)}</span>
+                  ${region ? `<span class="pill" data-tone="muted" title="机房区域: ${escapeHtml(region.code)}">${escapeHtml(region.label)}</span>` : ''}
+                  <span class="pill" data-tone="muted">${rate.cuPerHour.toFixed(1)} CU/h</span>
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="btn btn-sm" data-action="keepalive-now" title="立即刷新连接 Token 并激活 Jupyter 内核重置闲置倒计时">续期</button>
+                  <button type="button" class="btn btn-sm" data-action="copy-rt" data-idx="${idx}" title="复制实例信息摘要">复制</button>
+                  <button type="button" class="btn btn-sm btn-danger" data-action="delete-rt" data-idx="${idx}">释放</button>
+                </div>
+              </div>
+              ${resPills.length ? `<div class="res-grid">${resPills.join('')}</div>` : ''}
+              ${timeBadges.length ? `<div class="meta-row">${timeBadges.join('<span>·</span>')}</div>` : ''}
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderQueueControls() {
+        el.queueCard.hidden = !state.authenticated;
+        if (!state.authenticated) return;
+
+        const sortedSpecs = [...state.specs].sort((a, b) => {
+          if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
+          const aCpu = a.accelerator === 'NONE' ? 1 : 0;
+          const bCpu = b.accelerator === 'NONE' ? 1 : 0;
+          return aCpu - bCpu;
+        });
+
+        const sig = JSON.stringify(sortedSpecs) + '|' + state.selectedSpecKey;
+        if (sig !== lastSpecsSig && document.activeElement !== el.specSelect) {
+          lastSpecsSig = sig;
+          el.specSelect.innerHTML = sortedSpecs.length
+            ? sortedSpecs
+                .map((s) => {
+                  const k = specKey(s);
+                  const rawAccel = String(s.accelerator || 'NONE').replace(/^ACCELERATOR_TYPE_/, '');
+                  const accel = rawAccel === 'NONE' ? 'CPU' : rawAccel;
+                  const rawShape = String(s.shape || 'STANDARD').replace(/^SHAPE_/, '');
+                  const shape = formatShapeLabel(rawShape);
+                  const rate = estimateSpecRate(accel, rawShape);
+                  const priceTag = `~${rate.cuPerHour.toFixed(1)}CU/h ($${rate.usdPerHour.toFixed(2)}/h)`;
+                  const disabled = !s.eligible ? 'disabled' : '';
+                  const selected = k === state.selectedSpecKey ? 'selected' : '';
+                  return `<option value="${escapeHtml(k)}" ${selected} ${disabled}>${escapeHtml(accel)} (${escapeHtml(shape)}) · ${escapeHtml(priceTag)}${!s.eligible ? ' [无权限]' : ''}</option>`;
+                })
+                .join('')
+            : '<option value="">默认规格 (GPU/CPU)</option>';
+        }
+
+        const q = state.queue || {};
+        el.specSelect.disabled = Boolean(q.running);
+        el.intervalInput.disabled = Boolean(q.running);
+        if (q.running) {
+          el.queueActionBtn.textContent = '停止';
+          el.queueActionBtn.className = 'btn btn-danger';
+        } else {
+          el.queueActionBtn.textContent = '抢算力';
+          el.queueActionBtn.className = 'btn btn-primary';
+        }
+      }
+
+      function renderQueueStatus() {
+        if (!state.authenticated) return;
+        const q = state.queue || {};
+        if (q.running) {
+          el.queueBadgePill.textContent = `排队 #${q.attempts || 1}`;
+          el.queueBadgePill.setAttribute('data-tone', 'warning');
+        } else if (q.acquired_runtime) {
+          el.queueBadgePill.textContent = '已抢到';
+          el.queueBadgePill.setAttribute('data-tone', 'success');
+        } else {
+          el.queueBadgePill.textContent = '空闲';
+          el.queueBadgePill.setAttribute('data-tone', 'muted');
+        }
+
+        const logs = Array.isArray(q.logs) ? q.logs.slice(0, 8) : [];
+        const hasStatus = Boolean(q.running || q.attempts > 0 || logs.length > 0);
+        el.queueStatusBox.hidden = !hasStatus;
+        if (!hasStatus) return;
+
+        el.queueStatusText.textContent = q.status_text || '空闲';
+        el.queueAttemptsText.textContent = `#${q.attempts || 0}`;
+
+        if (logs.length) {
+          el.queueLogsBox.hidden = false;
+          el.queueLogsBox.innerHTML = logs
+            .map((entry) => {
+              const msg = String(entry.message || '')
+                .replace(/SHAPE_STANDARD/g, '标准')
+                .replace(/SHAPE_HIGHMEM/g, '高内存');
+              return `<div class="log-line" data-level="${escapeHtml(entry.level || 'info')}">[${escapeHtml(entry.time || '')}] ${escapeHtml(msg)}</div>`;
+            })
+            .join('');
+        } else {
+          el.queueLogsBox.hidden = true;
+        }
+      }
+
+      function renderUpdateCard(res = state.latestUpdate, checkedAt = 0) {
+        el.updateCard.hidden = !state.showUpdate;
+        el.checkUpdateBtn.disabled = state.checkingUpdate || state.installingUpdate;
+        el.checkUpdateBtn.textContent = state.checkingUpdate ? '正在检查更新…' : '检查插件更新';
+
+        const href = state.latestReleaseUrl || state.releasesUrl;
+        if (/^https:\/\//i.test(href)) {
+          el.releaseLink.href = href;
+          el.releaseLink.setAttribute('data-external-url', href);
+        }
+
+        if (!res) {
+          el.installUpdateBtn.hidden = true;
+          el.updateNotes.hidden = true;
+          return;
+        }
+
+        if (res.releaseUrl) {
+          state.latestReleaseUrl = res.releaseUrl;
+          el.releaseLink.href = res.releaseUrl;
+          el.releaseLink.setAttribute('data-external-url', res.releaseUrl);
+        }
+
         const timeSuffix = checkedAt ? `（上次检查：${formatCheckTime(checkedAt)}）` : '';
 
         if (res.ok === false || res.status === 'error' || res.status === 'rate-limited') {
-          installBtn.hidden = true;
-          updateNotes.hidden = true;
-          updateFeedback.className = 'meta error';
-          updateFeedback.textContent = res.error || '检查更新失败，请稍后重试。';
+          el.installUpdateBtn.hidden = true;
+          el.updateNotes.hidden = true;
+          el.updateFeedback.className = 'meta-feedback error';
+          el.updateFeedback.textContent = res.error || '检查更新失败，请稍后重试。';
           return;
         }
 
         if (res.status === 'available') {
-          updateFeedback.className = 'meta available';
-          updateFeedback.textContent = `发现新版本 v${res.latestVersion}（当前 v${res.currentVersion || currentVersion}），可一键更新或前往下载页查看。`;
+          el.updateFeedback.className = 'meta-feedback available';
+          el.updateFeedback.textContent = `发现新版本 v${res.latestVersion}（当前 v${res.currentVersion || state.version}），可一键更新或前往下载页查看。`;
           if (res.canInstall) {
-            installBtn.hidden = false;
-            installBtn.disabled = installing || checking;
-            installBtn.textContent = installing ? '正在下载并更新…' : `立即更新到 v${res.latestVersion}`;
+            el.installUpdateBtn.hidden = false;
+            el.installUpdateBtn.disabled = state.installingUpdate || state.checkingUpdate;
+            el.installUpdateBtn.textContent = state.installingUpdate
+              ? '正在下载并更新…'
+              : `立即更新到 v${res.latestVersion}`;
           } else {
-            installBtn.hidden = true;
+            el.installUpdateBtn.hidden = true;
           }
           if (res.notes) {
-            updateNotes.hidden = false;
-            updateNotes.textContent = res.notes;
+            el.updateNotes.hidden = false;
+            el.updateNotes.textContent = res.notes;
           } else {
-            updateNotes.hidden = true;
+            el.updateNotes.hidden = true;
           }
         } else if (res.status === 'no-release') {
-          installBtn.hidden = true;
-          updateNotes.hidden = true;
-          updateFeedback.className = 'meta';
-          updateFeedback.textContent = `暂未检测到正式 Release 版本${timeSuffix}`;
+          el.installUpdateBtn.hidden = true;
+          el.updateNotes.hidden = true;
+          el.updateFeedback.className = 'meta-feedback';
+          el.updateFeedback.textContent = `暂未检测到正式 Release 版本${timeSuffix}`;
         } else {
-          installBtn.hidden = true;
-          updateNotes.hidden = true;
-          updateFeedback.className = 'meta';
-          updateFeedback.textContent = `当前已是最新版本 v${res.currentVersion || currentVersion}${timeSuffix}`;
+          el.installUpdateBtn.hidden = true;
+          el.updateNotes.hidden = true;
+          el.updateFeedback.className = 'meta-feedback';
+          el.updateFeedback.textContent = `当前已是最新版本 v${res.currentVersion || state.version}${timeSuffix}`;
         }
       }
 
-      async function syncPanelStatus() {
+      function renderAll() {
+        renderHeader();
+        renderSettings();
+        renderUpdateCard();
+        renderLogin();
+        renderRuntimes();
+        renderQueueControls();
+        renderQueueStatus();
+      }
+
+      async function syncPanelMeta() {
         try {
-          const st = await callApi('/api/panel/status');
-          failCount = 0;
-          currentVersion = st.version || currentVersion;
-          if (st.releasesUrl) releasesUrl = st.releasesUrl;
-          syncReleaseHref();
-          pluginHeader.textContent = `${st.name || 'Colab 算力面板'} ${currentVersion ? 'v' + currentVersion : ''}`.trim();
+          const info = await callApi('/api/panel/status');
+          state.pluginName = info.name || state.pluginName;
+          state.version = info.version || state.version;
+          if (info.releasesUrl) state.releasesUrl = info.releasesUrl;
+          if (info.overviewEmbed) state.overviewEmbed = info.overviewEmbed;
+          if (!state.latestUpdate && info.cachedUpdate) {
+            state.latestUpdate = { ok: true, ...info.cachedUpdate, currentVersion: state.version };
+            renderUpdateCard(state.latestUpdate, info.checkedAt);
+          }
+          renderHeader();
+          if (!state.didAutoCheckUpdate) {
+            state.didAutoCheckUpdate = true;
+            const stale = !info.checkedAt || Date.now() - info.checkedAt > 6 * 3600 * 1000;
+            if (stale) void checkUpdates(false);
+          }
+        } catch {}
+      }
 
-          if (st.authenticated) {
-            authPill.className = 'pill ok';
-            authPill.textContent = 'OAuth 已授权';
+      async function syncAll({ refreshOverview = true, silent = false, manual = false } = {}) {
+        if (!silent && refreshOverview) {
+          state.loading = true;
+          renderHeader();
+        }
+        try {
+          const st = await callApi('/api/status');
+          state.connected = true;
+          state.failCount = 0;
+
+          const prevLoginState = state.loginState;
+          state.authenticated = Boolean(st.authenticated);
+          state.hasBalanceScope = Boolean(st.has_balance_scope);
+          state.hasClientId = Boolean(st.has_client_id);
+          state.clientIdPreview = st.client_id_preview || '';
+          state.quotaProjectId = st.quota_project_id || '';
+          state.loginState = st.login_state || 'idle';
+          state.authUrl = st.auth_url || '';
+          if (st.login_error) state.error = st.login_error;
+          if (!state.hasClientId) state.showSettings = true;
+
+          const justFinishedAuth = prevLoginState === 'pending' && state.loginState === 'idle';
+          if (state.authenticated) {
+            if ((refreshOverview && state.loginState !== 'pending') || justFinishedAuth) {
+              if (!silent && !state.loading) {
+                state.loading = true;
+                renderHeader();
+              }
+              const ov = await callApi('/api/overview', { manual: Boolean(manual || justFinishedAuth) });
+              state.loading = false;
+              if (ov.ok) {
+                state.subscription = ov.subscription || {};
+                state.ccuInfo = ov.ccu_info || null;
+                state.runtimes = ov.runtimes || [];
+                state.specs = ov.specs || [];
+                state.needsReauth = Boolean(ov.needs_reauth);
+                state.permPending = Boolean(ov.perm_pending);
+                if (typeof ov.keep_alive_enabled === 'boolean') state.keepAliveEnabled = ov.keep_alive_enabled;
+
+                const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
+                if (!state.selectedSpecKey || !sorted.some((s) => specKey(s) === state.selectedSpecKey && s.eligible)) {
+                  const firstOk = sorted.find((s) => s.eligible);
+                  if (firstOk) {
+                    state.selectedSpecKey = specKey(firstOk);
+                    try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+                  }
+                }
+
+                state.error = ov.errors && ov.errors.length ? ov.errors.join(' | ') : '';
+                if (manual && !silent && !state.error) showToast('已同步');
+              } else if (ov.error) {
+                state.error = ov.error;
+              }
+            }
+            await pollQueueStatus({ silent: true });
           } else {
-            authPill.className = 'pill';
-            authPill.textContent = '待在概览中登录';
+            state.loading = false;
+            state.needsReauth = false;
+            state.permPending = false;
           }
 
-          if (st.portFound) {
-            statusDot.className = 'dot healthy';
-            statusTitle.textContent = 'Colab 算力面板运行正常';
-            statusDesc.textContent =
-              st.attachedCount > 0
-                ? '已挂载至对话窗口右侧「概览」面板底部，订阅余额、实例监控与排队抢算力均直接在右侧「概览」中操作。'
-                : '本地调试接口已就绪，打开任意对话窗口右侧「概览」面板即可在底部查看与管理 Colab 算力。';
-          } else {
-            statusDot.className = 'dot';
-            statusTitle.textContent = '未检测到客户端本地调试接口';
-            statusDesc.textContent =
-              '当前 Antigravity 未暴露 DevToolsActivePort，右侧「概览」原生嵌入暂未挂载。请使用带远程调试端口的方式重新启动客户端。';
+          clearTimeout(permRetryTimer);
+          if (state.authenticated && state.permPending && state.loginState !== 'pending' && state.permRetryCount < 6) {
+            state.permRetryCount += 1;
+            permRetryTimer = setTimeout(() => syncAll({ refreshOverview: true, silent: true }), 10000);
+          } else if (!state.permPending) {
+            state.permRetryCount = 0;
           }
 
-          if (!latestUpdate && st.cachedUpdate) {
-            renderUpdateState({ ok: true, ...st.cachedUpdate, currentVersion }, st.checkedAt);
+          clearTimeout(authPollTimer);
+          if (state.loginState === 'pending') {
+            authPollTimer = setTimeout(() => syncAll({ refreshOverview: false, silent: true }), 1800);
           }
+        } catch (err) {
+          state.failCount += 1;
+          if (state.failCount < 2) {
+            state.error = err.message || String(err);
+          }
+        } finally {
+          state.loading = false;
+        }
+        renderAll();
+      }
 
-          if (!didAutoCheck) {
-            didAutoCheck = true;
-            const stale = !st.checkedAt || Date.now() - st.checkedAt > 6 * 3600 * 1000;
-            if (stale) {
-              void checkUpdates(false);
+      async function pollQueueStatus({ silent = false } = {}) {
+        try {
+          const res = await callApi('/api/queue/status');
+          if (res && res.queue) {
+            const q = res.queue;
+            const prevRunning = state.wasQueueRunning;
+            state.queue = q;
+            clearTimeout(queuePollTimer);
+            if (q.running) {
+              state.wasQueueRunning = true;
+              queuePollTimer = setTimeout(() => pollQueueStatus({ silent: false }), 1500);
+            } else if (prevRunning && q.acquired_runtime && q.target) {
+              state.wasQueueRunning = false;
+              playBeep();
+              const label = q.target.accelerator === 'NONE' ? 'CPU' : q.target.accelerator;
+              showToast(`已抢到 ${label}!`);
+              void syncAll({ refreshOverview: true, silent: true });
+            } else {
+              state.wasQueueRunning = false;
+            }
+            if (!silent) {
+              renderHeader();
+              renderQueueControls();
+              renderQueueStatus();
             }
           }
-        } catch (e) {
-          failCount += 1;
-          statusDot.className = 'dot';
-          authPill.className = 'pill';
-          authPill.textContent = '待重开标签';
-          statusTitle.textContent = failCount >= 2 ? '后台服务已热更新至新端口' : '正在重连后台服务...';
-          if (failCount >= 2) {
-            statusDesc.textContent = '由于后台 Sidecar 重启切换了本地端口，请关闭此面板标签页后重新打开即可恢复连接。';
-          }
+        } catch {}
+      }
+
+      async function triggerLogin() {
+        state.error = '';
+        state.loginState = 'pending';
+        renderHeader();
+        renderLogin();
+        try {
+          const res = await callApi('/api/auth/login');
+          if (res.ok === false) throw new Error(res.error || '登录失败');
+          if (res.auth_url) state.authUrl = res.auth_url;
+          renderHeader();
+          renderLogin();
+          clearTimeout(authPollTimer);
+          authPollTimer = setTimeout(() => syncAll({ refreshOverview: false, silent: true }), 1800);
+        } catch (err) {
+          state.loginState = 'idle';
+          state.error = err.message || String(err);
+          renderHeader();
+          renderLogin();
         }
       }
 
       async function checkUpdates(manual = true) {
-        if (checking || installing) return;
-        checking = true;
-        checkBtn.disabled = true;
-        checkBtn.textContent = '正在检查更新…';
+        if (state.checkingUpdate || state.installingUpdate) return;
+        state.checkingUpdate = true;
+        renderUpdateCard();
         if (manual) {
-          updateFeedback.className = 'meta';
-          updateFeedback.textContent = '正在连接 GitHub 检查最新版本…';
+          el.updateFeedback.className = 'meta-feedback';
+          el.updateFeedback.textContent = '正在连接 GitHub 检查最新版本…';
         }
         try {
           const res = await callApi('/api/update/check', { manual: Boolean(manual) });
-          renderUpdateState(res, res.checkedAt || Date.now());
-        } catch (e) {
-          renderUpdateState({ ok: false, status: 'error', error: e.message || '检查更新失败' });
+          state.latestUpdate = res;
+          renderHeader();
+          renderUpdateCard(res, res.checkedAt || Date.now());
+        } catch (err) {
+          const errRes = { ok: false, status: 'error', error: err.message || '检查更新失败' };
+          state.latestUpdate = errRes;
+          renderUpdateCard(errRes);
         } finally {
-          checking = false;
-          checkBtn.disabled = installing;
-          checkBtn.textContent = '检查插件更新';
+          state.checkingUpdate = false;
+          renderUpdateCard();
         }
       }
 
       async function installUpdate() {
-        if (installing || checking || !latestUpdate || latestUpdate.status !== 'available') return;
-        installing = true;
-        checkBtn.disabled = true;
-        installBtn.disabled = true;
-        installBtn.textContent = '正在下载并更新…';
-        updateFeedback.className = 'meta';
-        updateFeedback.textContent = '正在下载 Release 压缩包并替换插件文件，请稍候…';
-
+        if (state.installingUpdate || state.checkingUpdate || state.latestUpdate?.status !== 'available') return;
+        state.installingUpdate = true;
+        renderUpdateCard();
+        el.updateFeedback.className = 'meta-feedback';
+        el.updateFeedback.textContent = '正在下载 Release 压缩包并替换插件文件，请稍候…';
         try {
           const res = await callApi('/api/update/install');
-          if (!res.ok) {
-            throw new Error(res.error || '自动更新失败');
-          }
-          installBtn.hidden = true;
-          updateNotes.hidden = true;
-          updateFeedback.className = 'meta available';
-          updateFeedback.textContent = `已成功更新至 v${res.version}，后台服务正在自动热重载…`;
+          if (!res.ok) throw new Error(res.error || '自动更新失败');
+          el.installUpdateBtn.hidden = true;
+          el.updateNotes.hidden = true;
+          el.updateFeedback.className = 'meta-feedback available';
+          el.updateFeedback.textContent = `已成功更新至 v${res.version}，后台服务正在自动热重载…`;
           setTimeout(() => {
-            installing = false;
-            latestUpdate = null;
-            void syncPanelStatus();
+            state.installingUpdate = false;
+            state.latestUpdate = null;
+            void syncPanelMeta();
+            void syncAll({ refreshOverview: true, silent: true });
           }, 2600);
           return;
-        } catch (e) {
-          updateFeedback.className = 'meta error';
-          updateFeedback.textContent = e.message || '自动更新失败，请点击「打开下载页」手动下载覆盖。';
+        } catch (err) {
+          el.updateFeedback.className = 'meta-feedback error';
+          el.updateFeedback.textContent = err.message || '自动更新失败，请点击「打开下载页」手动下载覆盖。';
         } finally {
-          if (installing) {
-            installing = false;
-            checkBtn.disabled = false;
-            installBtn.disabled = false;
-            if (latestUpdate?.latestVersion) {
-              installBtn.textContent = `立即更新到 v${latestUpdate.latestVersion}`;
-            }
+          if (state.installingUpdate) {
+            state.installingUpdate = false;
+            renderUpdateCard();
           }
         }
       }
 
-      checkBtn.addEventListener('click', () => { void checkUpdates(true); });
-      installBtn.addEventListener('click', () => { void installUpdate(); });
-      releaseLink.addEventListener('click', async (e) => {
-        e.preventDefault();
-        const target = latestReleaseUrl || releasesUrl;
+      // ==================== 事件绑定 ====================
+
+      el.refreshBtn.addEventListener('click', () => {
+        state.permRetryCount = 0;
+        void syncAll({ refreshOverview: true, silent: false, manual: true });
+      });
+
+      el.settingsToggleBtn.addEventListener('click', () => {
+        state.showSettings = !state.showSettings;
+        renderHeader();
+        renderSettings();
+      });
+
+      el.updateToggleBtn.addEventListener('click', () => {
+        state.showUpdate = !state.showUpdate;
+        renderHeader();
+        renderUpdateCard();
+      });
+
+      el.closeUpdateBtn.addEventListener('click', () => {
+        state.showUpdate = false;
+        renderHeader();
+        renderUpdateCard();
+      });
+
+      el.saveConfigBtn.addEventListener('click', async () => {
+        const rawJson = el.secretJsonInput.value.trim();
+        const projId = el.projectIdInput.value.trim();
+        el.saveConfigBtn.disabled = true;
         try {
-          const res = await callApi('/api/open-url', { url: target });
-          if (res && res.ok === false) throw new Error(res.error || '打开失败');
-        } catch {
-          try { window.open(target, '_blank', 'noopener,noreferrer'); } catch {}
-          try {
-            await navigator.clipboard.writeText(target);
-            updateFeedback.className = 'meta';
-            updateFeedback.textContent = `当前面板标签页连接的是旧端口（已复制链接：${target}），请关闭并重新打开此面板标签页。`;
-          } catch {}
+          const res = await callApi('/api/config/save', { raw_secret_json: rawJson, quota_project_id: projId });
+          if (res.ok === false) throw new Error(res.error || '保存失败');
+          el.secretJsonInput.value = '';
+          state.showSettings = false;
+          state.error = '';
+          showToast('配置已保存');
+          await syncAll({ refreshOverview: true });
+        } catch (err) {
+          state.error = err.message || String(err);
+          renderHeader();
+        } finally {
+          el.saveConfigBtn.disabled = false;
         }
       });
 
-      syncReleaseHref();
-      void syncPanelStatus();
-      setInterval(syncPanelStatus, 8000);
+      el.logoutBtn.addEventListener('click', async () => {
+        await callApi('/api/auth/logout');
+        state.authenticated = false;
+        state.ccuInfo = null;
+        state.hasBalanceScope = false;
+        state.runtimes = [];
+        state.showSettings = false;
+        showToast('已退出');
+        await syncAll({ refreshOverview: false });
+      });
+
+      el.loginBtn.addEventListener('click', () => {
+        void triggerLogin();
+      });
+
+      el.copyAuthUrlBtn.addEventListener('click', () => {
+        if (state.authUrl) {
+          navigator.clipboard?.writeText(state.authUrl).then(() => showToast('已复制链接'));
+        }
+      });
+
+      el.errorBanner.addEventListener('click', (e) => {
+        const btn = e.target.closest?.('[data-action]');
+        if (!btn) return;
+        const action = btn.getAttribute('data-action');
+        if (action === 'login') void triggerLogin();
+        else if (action === 'copy-auth-url' && state.authUrl) {
+          navigator.clipboard?.writeText(state.authUrl).then(() => showToast('已复制链接'));
+        }
+      });
+
+      el.keepAliveToggleBtn.addEventListener('click', async () => {
+        const nextEnabled = !state.keepAliveEnabled;
+        el.keepAliveToggleBtn.disabled = true;
+        try {
+          const res = await callApi('/api/runtime/keepalive', { enabled: nextEnabled, trigger: nextEnabled });
+          if (res.ok === false) throw new Error(res.error || '设置失败');
+          state.keepAliveEnabled = Boolean(res.keep_alive_enabled);
+          if (res.runtimes) state.runtimes = res.runtimes;
+          showToast(state.keepAliveEnabled ? '已开启自动保活' : '已关闭自动保活');
+          renderRuntimes();
+        } catch (err) {
+          state.error = err.message || String(err);
+          renderHeader();
+        } finally {
+          el.keepAliveToggleBtn.disabled = false;
+        }
+      });
+
+      el.runtimesList.addEventListener('click', async (e) => {
+        const btn = e.target.closest?.('[data-action]');
+        if (!btn) return;
+        const action = btn.getAttribute('data-action');
+        if (action === 'keepalive-now') {
+          btn.disabled = true;
+          try {
+            const res = await callApi('/api/runtime/keepalive', { enabled: state.keepAliveEnabled, trigger: true });
+            if (res.ok === false) throw new Error(res.error || '续期失败');
+            if (res.runtimes) state.runtimes = res.runtimes;
+            showToast('已续期保活');
+            renderRuntimes();
+          } catch (err) {
+            state.error = err.message || String(err);
+            renderHeader();
+          } finally {
+            btn.disabled = false;
+          }
+        } else if (action === 'copy-rt') {
+          const idx = Number(btn.getAttribute('data-idx'));
+          const rt = state.runtimes[idx];
+          if (!rt) return;
+          const spec = rt.runtimeSpec || {};
+          const conn = rt.connectionInfo || {};
+          const accel = spec.accelerator && spec.accelerator !== 'NONE' ? spec.accelerator : 'CPU';
+          const summary = [
+            '当前 Google Colab 实例信息：',
+            `- 实例名：${rt.name || '未知'}`,
+            `- 算力规格：${accel} (${formatShapeLabel(spec.shape)} / ${spec.variant || 'DEFAULT'})`,
+            conn.url ? `- 代理地址：${conn.url}` : null,
+          ]
+            .filter(Boolean)
+            .join('\n');
+          navigator.clipboard?.writeText(summary).then(() => showToast('已复制实例信息'));
+        } else if (action === 'delete-rt') {
+          const idx = Number(btn.getAttribute('data-idx'));
+          const rt = state.runtimes[idx];
+          if (!rt?.name) return;
+          btn.disabled = true;
+          try {
+            const res = await callApi('/api/runtime/delete', { name: rt.name });
+            if (res.ok === false) throw new Error(res.error || '释放失败');
+            showToast('已释放');
+            await syncAll({ refreshOverview: true });
+          } catch (err) {
+            state.error = err.message || String(err);
+            renderHeader();
+          } finally {
+            btn.disabled = false;
+          }
+        }
+      });
+
+      el.specSelect.addEventListener('change', () => {
+        state.selectedSpecKey = el.specSelect.value;
+        try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+      });
+
+      el.intervalInput.addEventListener('change', () => {
+        const val = Math.max(15, Math.min(300, Number(el.intervalInput.value || 30)));
+        state.intervalSec = val;
+        el.intervalInput.value = String(val);
+        try { localStorage.setItem(STORAGE_INTERVAL_KEY, String(val)); } catch {}
+      });
+
+      el.queueActionBtn.addEventListener('click', async () => {
+        if (state.queue?.running) {
+          await callApi('/api/queue/stop');
+          await pollQueueStatus({ silent: false });
+          return;
+        }
+        const selKey = el.specSelect.value || state.selectedSpecKey;
+        const intervalVal = Math.max(15, Math.min(300, Number(el.intervalInput.value || state.intervalSec || 30)));
+        state.selectedSpecKey = selKey;
+        state.intervalSec = intervalVal;
+        el.intervalInput.value = String(intervalVal);
+        const target =
+          state.specs.find((s) => specKey(s) === selKey) || {
+            variant: 'DEFAULT',
+            accelerator: 'NONE',
+            shape: 'STANDARD',
+          };
+        state.error = '';
+        try {
+          const res = await callApi('/api/queue/start', {
+            variant: target.variant,
+            accelerator: target.accelerator,
+            shape: target.shape,
+            interval: intervalVal,
+          });
+          if (res.ok === false) throw new Error(res.error || '启动排队失败');
+          state.wasQueueRunning = true;
+          await pollQueueStatus({ silent: false });
+        } catch (err) {
+          state.error = err.message || String(err);
+          renderHeader();
+        }
+      });
+
+      el.checkUpdateBtn.addEventListener('click', () => { void checkUpdates(true); });
+      el.installUpdateBtn.addEventListener('click', () => { void installUpdate(); });
+
+      el.overviewEmbedBtn.addEventListener('click', async () => {
+        if (state.overviewEmbedBusy || !state.overviewEmbed) return;
+        const currentlyOn = state.overviewEmbed.mode === 'active' || state.overviewEmbed.mode === 'pending_restart';
+        const targetEnabled = !currentlyOn;
+        state.overviewEmbedBusy = true;
+        state.overviewEmbedMessage = '';
+        renderOverviewEmbed();
+        try {
+          const res = await callApi('/api/overview-embed/toggle', { enabled: targetEnabled });
+          if (res.ok === false) throw new Error(res.error || '切换失败');
+          state.overviewEmbed = res;
+          if (res.mode === 'active') {
+            state.overviewEmbedMessage = '';
+            showToast(res.message || '已开启概览嵌入');
+          } else if (res.mode === 'pending_restart') {
+            state.overviewEmbedMessage = res.message || '';
+            showToast('已配置快捷方式');
+          } else {
+            state.overviewEmbedMessage = res.message && !targetEnabled ? '' : res.message || '';
+            showToast(res.message || '已关闭概览嵌入');
+          }
+        } catch (err) {
+          state.overviewEmbedMessage = err.message || '切换概览嵌入失败';
+        } finally {
+          state.overviewEmbedBusy = false;
+          renderOverviewEmbed();
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        const a = e.target.closest?.('a[data-external-url]');
+        if (!a) return;
+        e.preventDefault();
+        void openExternal(a.getAttribute('data-external-url'));
+      });
+
+      function onWindowFocus() {
+        if (document.visibilityState === 'hidden') return;
+        if (state.authenticated && state.error && state.loginState !== 'pending' && Date.now() - lastFocusSyncAt > 4000) {
+          lastFocusSyncAt = Date.now();
+          state.permRetryCount = 0;
+          void syncAll({ refreshOverview: true, silent: true, manual: true });
+        }
+      }
+      window.addEventListener('focus', onWindowFocus);
+      document.addEventListener('visibilitychange', onWindowFocus);
+
+      setInterval(() => {
+        if (state.authenticated && state.loginState !== 'pending') {
+          void syncAll({ refreshOverview: true, silent: true });
+        }
+      }, 45000);
+
+      void syncPanelMeta();
+      void syncAll({ refreshOverview: true });
     })();
   </script>
 </body>

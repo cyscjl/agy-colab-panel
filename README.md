@@ -1,13 +1,15 @@
-# Colab 算力面板（Antigravity 2.0 原生右侧栏插件）
+# Colab 算力面板（Antigravity 2.0 原生插件窗口 & 概览面板）
 
-基于 Antigravity 2.0 官方 UI Extension（Sidecar）规范编写，无需 Python、无需 `npm install`，直接复用 Antigravity 内置 Node.js 与 `sidecar_sdk`。
+基于 Antigravity 2.0 官方 UI Extension（Sidecar）规范编写，无需 Python、无需 `npm install`，直接复用 Antigravity 内置 Node.js 与 `sidecar_sdk`。默认支持在**原生插件窗口**完整使用（无需 `DevToolsActivePort`），若客户端开启了远程调试端口也会自动同步嵌入右侧「概览」面板底部。
 
 ![Colab 算力面板界面预览](assets/preview.png)
 
 ## 功能
 - **OAuth 2.0 (PKCE) 一次登录**：安全对接 Google Colab API 与会话后端，一次授权即可同时获取订阅等级、精确剩余算力单元（CU）及运行中实例，Token 自动续期且仅存于本机。
-- **右侧「概览」面板原生内嵌**：直接挂载在对话右侧「概览」卡片底部，实时查看剩余 CU 余额、RAM / GPU 显存与算力利用率、机房地区、运行时长与闲置倒计时，支持自动保活/手动续期及一键释放。
-- **自动低频排队抢算力**：选择目标硬件配置与轮询间隔（默认 30 秒，遇 429 自动退避），分配成功后声音提醒。
+- **双模式原生界面**：
+  - **原生插件窗口（零依赖）**：通过 Antigravity 右侧栏 **+ / ⋮ → Extensions → Colab 算力面板** 直接打开，不依赖 `DevToolsActivePort` 或第三方插件，支持完整查看剩余 CU 余额、RAM / GPU 显存与算力利用率、机房地区、运行时长与闲置倒计时、自动保活开关/手动续期、复制实例信息及一键释放。
+  - **右侧「概览」自动嵌入（一键开关）**：插件窗口顶部自带 **概览嵌入** 一键开关，无需安装第三方插件即可自动为 Antigravity 快捷方式添加或清理 `--remote-debugging-port=0` 启动参数，重启客户端后即自动挂载在对话右侧「概览」卡片底部，两处共享同一后台状态。
+- **自动低频排队抢算力与在线更新**：选择目标硬件配置与轮询间隔（默认 30 秒，遇 429 自动退避），支持实时排队日志、分配成功声音提醒以及一键检查与安装 GitHub Release 更新。
 
 ## 推荐搭配
 建议搭配 Google 官方提供的远程 MCP 服务使用：<a href="https://developers.google.com/colab/api/reference/mcp" target="_blank" rel="noopener noreferrer"><strong>MCP Reference: colaboratory.googleapis.com | Colab | Google for Developers</strong></a>（远程端点 `https://colaboratory.googleapis.com/mcp`）。
@@ -31,7 +33,7 @@ git clone https://github.com/cyscjl/agy-colab-panel.git "$env:USERPROFILE\.gemin
 ## 启用与打开
 1. **重启 Antigravity**，让客户端扫描新插件目录。
 2. 点击左侧栏 **Customizations → Installed**，确认 **Colab 算力面板**（`agy-colab-panel`）已开启。
-3. 打开任意对话窗口右侧的 **概览** 面板，即可直接在底部看到 **Colab 算力** 区块（右上角 **⋮ → Extensions → Colab 算力面板** 可查看插件状态与检测更新）。
+3. 在对话窗口右侧栏通过 **+ / ⋮ → Extensions → Colab 算力面板** 即可直接打开完整插件窗口使用；若想同时在右侧 **概览** 面板底部常驻显示，点击插件窗口顶部的 **概览嵌入** 开关（会自动为快捷方式配置调试参数，重启客户端后生效）。
 
 ## 首次 OAuth 凭证配置
 > **说明**：订阅、实例、规格三个接口均属于同一个 **Colab API (`colaboratory.googleapis.com`)**，无需额外开通其他 Google Cloud API；若遇到 `Request had insufficient authentication scopes` 报错，是因为 OAuth 权限范围（Scopes）未添加或网页登录时漏勾了细分权限框，请严格按以下步骤配置：

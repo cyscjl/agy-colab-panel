@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SidecarApp } from 'sidecar_sdk';
-import { startNativeOverviewIntegration } from './native-overview.mjs';
+import { getDevToolsPortFile, startNativeOverviewIntegration } from './native-overview.mjs';
+import { inspectOverviewShortcuts, setOverviewShortcutsEnabled } from './overview-launcher.mjs';
 import { createPluginUpdater } from './updater.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -22,6 +23,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 const TOKEN_PATH = path.join(DATA_DIR, 'token.json');
 const BRIDGE_PATH = path.join(DATA_DIR, 'bridge.json');
+const OVERVIEW_PREF_PATH = path.join(DATA_DIR, 'overview-embed.json');
 
 function logSidecar(level, tag, message) {
   const ts = new Date().toISOString();
@@ -281,7 +283,7 @@ async function startOAuthFlow() {
         res.end(
           '<body style="background:#000;color:#f4f4f6;font-family:sans-serif;padding:40px;text-align:center">' +
             '<h2 style="color:#34d399;margin-bottom:8px">Google Colab 授权成功</h2>' +
-            '<p style="color:#8b8b94">现在可以关闭此标签页，返回 Antigravity 右侧面板。</p></body>'
+            '<p style="color:#8b8b94">现在可以关闭此标签页，返回 Antigravity 插件面板。</p></body>'
         );
         stopPendingOAuthServer();
       } catch (e) {
@@ -1029,7 +1031,7 @@ async function getOverviewPayload({ manual = false } = {}) {
   };
 }
 
-// ==================== 原生右侧「概览」面板直接挂载 ====================
+// ==================== 共享业务处理器（原生窗口 + 概览嵌入共用） ====================
 
 const apiHandlers = {
   async status() {
@@ -1037,7 +1039,16 @@ const apiHandlers = {
   },
   async 'config.save'(data = {}) {
     if (data.raw_secret_json && String(data.raw_secret_json).trim()) {
-      const parsed = parseClientSecretJson(JSON.parse(String(data.raw_secret_json)));
+      let rawObj;
+      try {
+        rawObj = JSON.parse(String(data.raw_secret_json));
+      } catch {
+        return {
+          ok: false,
+          error: 'JSON 格式无效，请粘贴从 Google Cloud 下载的桌面端 client_secret.json 全文。',
+        };
+      }
+      const parsed = parseClientSecretJson(rawObj);
       if (!parsed || !parsed.client_id) {
         return {
           ok: false,
@@ -1059,8 +1070,12 @@ const apiHandlers = {
     return { ok: true, quota_project_id: next.quota_project_id, has_client_id: Boolean(next.client_id) };
   },
   async 'auth.login'() {
-    const { authUrl } = await startOAuthFlow();
-    return { ok: true, status: 'pending', auth_url: authUrl };
+    try {
+      const { authUrl } = await startOAuthFlow();
+      return { ok: true, status: 'pending', auth_url: authUrl };
+    } catch (err) {
+      return { ok: false, error: err.message || String(err) };
+    }
   },
   async 'auth.logout'() {
     queueState.running = false;
@@ -1072,26 +1087,38 @@ const apiHandlers = {
     return { ok: true };
   },
   async overview(data = {}) {
-    return await getOverviewPayload({ manual: Boolean(data?.manual) });
+    try {
+      return await getOverviewPayload({ manual: Boolean(data?.manual) });
+    } catch (err) {
+      return { ok: false, error: err.message || String(err) };
+    }
   },
   async 'runtime.keepalive'(data = {}) {
-    if (typeof data.enabled === 'boolean') {
-      keepAliveEnabled = data.enabled;
-      saveConfig({ keep_alive_enabled: keepAliveEnabled });
-      logSidecar('info', 'keepalive', `keepAliveEnabled updated to ${keepAliveEnabled}`);
+    try {
+      if (typeof data.enabled === 'boolean') {
+        keepAliveEnabled = data.enabled;
+        saveConfig({ keep_alive_enabled: keepAliveEnabled });
+        logSidecar('info', 'keepalive', `keepAliveEnabled updated to ${keepAliveEnabled}`);
+      }
+      const rtRes = await colabRequest('GET', '/v1beta/runtimes').catch(() => ({ runtimes: [] }));
+      const shouldPing = data.trigger === true || (data.trigger !== false && keepAliveEnabled);
+      const runtimes = await enrichRuntimesWithStatus(rtRes.runtimes || [], { triggerKeepAlive: shouldPing });
+      return { ok: true, keep_alive_enabled: keepAliveEnabled, keep_alive_stats: keepAliveStats, runtimes };
+    } catch (err) {
+      return { ok: false, error: err.message || String(err) };
     }
-    const rtRes = await colabRequest('GET', '/v1beta/runtimes').catch(() => ({ runtimes: [] }));
-    const shouldPing = data.trigger !== false && keepAliveEnabled;
-    const runtimes = await enrichRuntimesWithStatus(rtRes.runtimes || [], { triggerKeepAlive: shouldPing });
-    return { ok: true, keep_alive_enabled: keepAliveEnabled, keep_alive_stats: keepAliveStats, runtimes };
   },
   async 'runtime.delete'(data = {}) {
-    const raw = String(data.name || '').trim();
-    if (!raw) return { ok: false, error: '缺少实例名称' };
-    const name = raw.startsWith('runtimes/') ? raw : `runtimes/${raw}`;
-    await colabRequest('DELETE', `/v1beta/${name}`);
-    logSidecar('info', 'runtime', `deleted runtime ${name}`);
-    return { ok: true, deleted: name };
+    try {
+      const raw = String(data.name || '').trim();
+      if (!raw) return { ok: false, error: '缺少实例名称' };
+      const name = raw.startsWith('runtimes/') ? raw : `runtimes/${raw}`;
+      await colabRequest('DELETE', `/v1beta/${name}`);
+      logSidecar('info', 'runtime', `deleted runtime ${name}`);
+      return { ok: true, deleted: name };
+    } catch (err) {
+      return { ok: false, error: err.message || String(err) };
+    }
   },
   async 'queue.start'(data = {}) {
     const token = await getValidAccessToken();
@@ -1137,17 +1164,110 @@ const apiHandlers = {
   },
 };
 
-const stopNativeOverview = startNativeOverviewIntegration(apiHandlers);
+// 可选：当用户开启概览嵌入且客户端暴露 DevToolsActivePort 时，同步挂载右侧「概览」面板底部
+function loadOverviewPref() {
+  const raw = readJsonSafe(OVERVIEW_PREF_PATH, null);
+  return {
+    enabled: raw?.enabled !== false,
+    patchedBySelf: Array.isArray(raw?.patchedBySelf)
+      ? raw.patchedBySelf.filter((p) => typeof p === 'string' && p.trim())
+      : [],
+  };
+}
+
+function saveOverviewPref(pref) {
+  const dedupMap = new Map();
+  for (const p of Array.isArray(pref.patchedBySelf) ? pref.patchedBySelf : []) {
+    if (typeof p !== 'string' || !p.trim()) continue;
+    const key = process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p);
+    dedupMap.set(key, path.resolve(p));
+  }
+  const normalized = {
+    enabled: Boolean(pref.enabled),
+    patchedBySelf: [...dedupMap.values()],
+  };
+  writeJsonSafe(OVERVIEW_PREF_PATH, normalized);
+  return normalized;
+}
+
+let overviewPref = loadOverviewPref();
+let overviewEmbedEnabled = overviewPref.enabled;
+let stopNativeOverview = null;
+let shortcutInspectCache = { at: 0, value: null };
+let overviewToggleInFlight = null;
+
+function ensureOverviewState() {
+  if (overviewEmbedEnabled && !stopNativeOverview) {
+    stopNativeOverview = startNativeOverviewIntegration(apiHandlers);
+  }
+}
+
+async function stopOverviewIfRunning() {
+  if (!stopNativeOverview) return;
+  const stopper = stopNativeOverview;
+  stopNativeOverview = null;
+  await stopper().catch(() => {});
+}
+
+async function getOverviewEmbedStatus({ forceInspect = false } = {}) {
+  const now = Date.now();
+  if (forceInspect || !shortcutInspectCache.value || now - shortcutInspectCache.at > 15_000) {
+    shortcutInspectCache = {
+      at: now,
+      value: await inspectOverviewShortcuts(),
+    };
+  }
+  const sc = shortcutInspectCache.value || {
+    ok: true,
+    supported: false,
+    platform: process.platform,
+    shortcutCount: 0,
+    patchedCount: 0,
+  };
+  const health = stopNativeOverview?.getHealth
+    ? stopNativeOverview.getHealth()
+    : { portFound: fs.existsSync(getDevToolsPortFile()), attachedCount: 0 };
+  const portFound = Boolean(health.portFound);
+  const attachedCount = Number(health.attachedCount || 0);
+  const shortcutPatched = Number(sc.patchedCount || 0) > 0;
+
+  let mode = 'off';
+  if (overviewEmbedEnabled && portFound) mode = 'active';
+  else if (overviewEmbedEnabled && !portFound && shortcutPatched) mode = 'pending_restart';
+
+  return {
+    ok: true,
+    enabled: overviewEmbedEnabled,
+    mode,
+    portFound,
+    attachedCount,
+    supported: Boolean(sc.supported),
+    platform: sc.platform || process.platform,
+    shortcutCount: Number(sc.shortcutCount || 0),
+    patchedCount: Number(sc.patchedCount || 0),
+    shortcutPatched,
+    manualCommand: sc.manualCommand || '',
+  };
+}
+
+ensureOverviewState();
 const stopBackgroundKeepAlive = startBackgroundKeepAliveLoop();
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, async () => {
     stopBackgroundKeepAlive();
-    await stopNativeOverview().catch(() => {});
+    await stopOverviewIfRunning();
     process.exit(0);
   });
 }
 
-// ==================== Sidecar 辅助面板：运行状态与检测更新 ====================
+// ==================== 原生 Sidecar 插件窗口路由 ====================
+
+const ALLOWED_EXTERNAL_HOSTS = new Set([
+  'console.cloud.google.com',
+  'myaccount.google.com',
+  'developers.google.com',
+  'colab.research.google.com',
+]);
 
 const updater = createPluginUpdater({ pluginRoot: PLUGIN_ROOT, dataDir: DATA_DIR });
 const app = new SidecarApp();
@@ -1156,7 +1276,7 @@ app.page('/', () => fs.readFileSync(INDEX_HTML_PATH, 'utf8'));
 
 app.api('/api/panel/status', async () => {
   const info = updater.getInfo();
-  const health = stopNativeOverview.getHealth ? stopNativeOverview.getHealth() : { portFound: true, attachedCount: 0 };
+  const embed = await getOverviewEmbedStatus();
   const auth = await getStatusPayload();
   return {
     ok: true,
@@ -1166,11 +1286,117 @@ app.api('/api/panel/status', async () => {
     releasesUrl: info.releasesUrl,
     checkedAt: info.checkedAt,
     cachedUpdate: info.cachedResult,
-    portFound: Boolean(health.portFound),
-    attachedCount: Number(health.attachedCount || 0),
+    portFound: embed.portFound,
+    attachedCount: embed.attachedCount,
+    overviewEmbed: embed,
     authenticated: Boolean(auth.authenticated),
   };
 });
+
+app.api('/api/overview-embed/status', async (data = {}) => {
+  return await getOverviewEmbedStatus({ forceInspect: Boolean(data?.force) });
+});
+
+app.api('/api/overview-embed/toggle', async (data = {}) => {
+  if (overviewToggleInFlight) return await overviewToggleInFlight;
+  overviewToggleInFlight = (async () => {
+    const nextEnabled = Boolean(data?.enabled);
+    overviewEmbedEnabled = nextEnabled;
+
+    let scRes;
+    try {
+      scRes = nextEnabled
+        ? await setOverviewShortcutsEnabled(true)
+        : await setOverviewShortcutsEnabled(false, { onlyPaths: overviewPref.patchedBySelf });
+    } catch (err) {
+      scRes = {
+        ok: false,
+        supported: true,
+        shortcutCount: 0,
+        patchedCount: 0,
+        changedCount: 0,
+        changedPaths: [],
+        error: err?.message || String(err),
+      };
+    }
+
+    if (nextEnabled) {
+      overviewPref = saveOverviewPref({
+        enabled: true,
+        patchedBySelf: [...overviewPref.patchedBySelf, ...(scRes?.changedPaths || [])],
+      });
+      ensureOverviewState();
+    } else {
+      const cleanedKeys = new Set(
+        (scRes?.changedPaths || []).map((p) =>
+          process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p)
+        )
+      );
+      const remaining = overviewPref.patchedBySelf.filter((p) => {
+        const key = process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p);
+        return !cleanedKeys.has(key) && fs.existsSync(p);
+      });
+      overviewPref = saveOverviewPref({
+        enabled: false,
+        patchedBySelf: scRes?.ok === false ? overviewPref.patchedBySelf : remaining,
+      });
+      await stopOverviewIfRunning();
+    }
+
+    shortcutInspectCache = { at: 0, value: null };
+    const status = await getOverviewEmbedStatus({ forceInspect: true });
+
+    let message = '';
+    if (nextEnabled) {
+      if (scRes && scRes.ok === false && scRes.error) {
+        message = scRes.error;
+      } else if (status.portFound) {
+        message =
+          scRes.changedCount > 0
+            ? `已开启概览嵌入，并为 ${scRes.changedCount} 个快捷方式写入启动参数。`
+            : '已开启概览嵌入，右侧「概览」面板已自动挂载。';
+      } else if (status.shortcutPatched) {
+        message = `已为 ${status.patchedCount}/${status.shortcutCount} 个 Antigravity 快捷方式添加调试参数，重启客户端后右侧「概览」即生效。`;
+      } else if (status.manualCommand) {
+        message = `请使用命令启动客户端以启用概览嵌入：${status.manualCommand}`;
+      } else {
+        message = '未找到 Antigravity 快捷方式，请手动在快捷方式目标末尾添加 --remote-debugging-port=0 后重启客户端。';
+      }
+    } else {
+      if (scRes && scRes.ok === false && scRes.error) {
+        message = `已关闭概览嵌入（快捷方式清理失败：${scRes.error}）`;
+      } else if (scRes.changedCount > 0) {
+        message = `已关闭概览嵌入，并还原了本插件修改过的 ${scRes.changedCount} 个快捷方式。`;
+      } else if (status.shortcutPatched) {
+        message = '已关闭概览嵌入（快捷方式调试参数为外部配置，已保持原样未改动）。';
+      } else {
+        message = '已关闭概览嵌入，本插件窗口可继续独立使用。';
+      }
+    }
+
+    return {
+      ok: true,
+      ...status,
+      changedCount: Number(scRes?.changedCount || 0),
+      message,
+    };
+  })().finally(() => {
+    overviewToggleInFlight = null;
+  });
+
+  return await overviewToggleInFlight;
+});
+
+app.api('/api/status', async () => await apiHandlers.status());
+app.api('/api/config/save', async (data = {}) => await apiHandlers['config.save'](data));
+app.api('/api/auth/login', async () => await apiHandlers['auth.login']());
+app.api('/api/auth/logout', async () => await apiHandlers['auth.logout']());
+app.api('/api/overview', async (data = {}) => await apiHandlers.overview(data));
+app.api('/api/runtime/keepalive', async (data = {}) => await apiHandlers['runtime.keepalive'](data));
+app.api('/api/runtime/delete', async (data = {}) => await apiHandlers['runtime.delete'](data));
+app.api('/api/queue/start', async (data = {}) => await apiHandlers['queue.start'](data));
+app.api('/api/queue/stop', async () => await apiHandlers['queue.stop']());
+app.api('/api/queue/status', async () => await apiHandlers['queue.status']());
 
 app.api('/api/update/check', async (data = {}) => {
   return await updater.checkForUpdates({ manual: Boolean(data?.manual) });
@@ -1185,13 +1411,20 @@ app.api('/api/open-url', async (data = {}) => {
   const { repoSlug } = updater.getInfo();
   try {
     const u = new URL(raw);
+    if (u.protocol !== 'https:') {
+      return { ok: false, error: '仅允许打开 HTTPS 链接' };
+    }
+    const host = u.hostname.toLowerCase();
     const prefix = `/${repoSlug.owner}/${repoSlug.repo}`.toLowerCase();
-    if (u.protocol === 'https:' && u.hostname === 'github.com' && u.pathname.toLowerCase().startsWith(prefix)) {
+    if (
+      (host === 'github.com' && u.pathname.toLowerCase().startsWith(prefix)) ||
+      ALLOWED_EXTERNAL_HOSTS.has(host)
+    ) {
       openExternalUrl(u.toString());
       return { ok: true };
     }
   } catch {}
-  return { ok: false, error: '仅允许打开插件官方 GitHub 页面' };
+  return { ok: false, error: '仅允许打开插件官方 GitHub 或 Google Cloud 配置页面' };
 });
 
 // ==================== AI 接管与抢算力 HTTP 控制接口 ====================
