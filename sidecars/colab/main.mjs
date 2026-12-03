@@ -21,6 +21,17 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 const TOKEN_PATH = path.join(DATA_DIR, 'token.json');
+const BRIDGE_PATH = path.join(DATA_DIR, 'bridge.json');
+
+function logSidecar(level, tag, message) {
+  const ts = new Date().toISOString();
+  const line = `[${ts}] [${String(level || 'info').toUpperCase()}] [${tag}] ${message}`;
+  if (level === 'error' || level === 'warn') {
+    console.error(line);
+  } else {
+    console.log(line);
+  }
+}
 
 const COLAB_API_BASE = 'https://colaboratory.googleapis.com';
 const COLAB_CCU_INFO_URL = 'https://colab.research.google.com/tun/m/ccu-info?authuser=0';
@@ -65,6 +76,7 @@ function loadConfig() {
     client_id: saved.client_id || '',
     client_secret: saved.client_secret || '',
     quota_project_id: saved.quota_project_id || '',
+    keep_alive_enabled: saved.keep_alive_enabled !== undefined ? Boolean(saved.keep_alive_enabled) : true,
   };
 
   if (!cfg.client_id) {
@@ -96,6 +108,8 @@ function saveConfig(partial) {
     client_secret: partial.client_secret !== undefined ? String(partial.client_secret).trim() : current.client_secret,
     quota_project_id:
       partial.quota_project_id !== undefined ? String(partial.quota_project_id).trim() : current.quota_project_id,
+    keep_alive_enabled:
+      partial.keep_alive_enabled !== undefined ? Boolean(partial.keep_alive_enabled) : current.keep_alive_enabled,
   };
   writeJsonSafe(CONFIG_PATH, next);
   if (current.client_id && next.client_id && current.client_id !== next.client_id) {
@@ -464,7 +478,16 @@ function formatShapeShort(shape) {
 // 缓存每台实例的 Jupyter 状态与硬件资源，防止偶发网络抖动导致指标消失
 const runtimeMetricsCache = new Map();
 let lastCcuInfo = null;
-let keepAliveEnabled = true;
+let keepAliveEnabled = loadConfig().keep_alive_enabled;
+const KEEPALIVE_INTERVAL_MS = 4 * 60_000;
+const keepAliveStats = {
+  interval_ms: KEEPALIVE_INTERVAL_MS,
+  runs: 0,
+  last_run_at: '',
+  last_ok_at: '',
+  last_error: '',
+  active_runtimes: 0,
+};
 
 async function fetchCcuInfo({ allowRefreshRetry = true } = {}) {
   const accessToken = await getValidAccessToken();
@@ -537,38 +560,156 @@ async function fetchCcuInfo({ allowRefreshRetry = true } = {}) {
   }
 }
 
-async function pingRuntimeKeepAlive(conn) {
+async function touchKernelViaWebSocket(baseUrl, proxyToken, kernel) {
+  if (!kernel?.id || typeof WebSocket !== 'function') return { ok: false, mode: 'unsupported' };
+  const wsBase = baseUrl.replace(/^http/i, 'ws');
+  const sessionId = crypto.randomUUID();
+  const wsUrl = `${wsBase}/api/kernels/${encodeURIComponent(kernel.id)}/channels?session_id=${encodeURIComponent(sessionId)}`;
+  const isIdle = kernel.execution_state === 'idle';
+  const mode = isIdle ? 'execute_silent' : 'kernel_info';
+
+  return await new Promise((resolve) => {
+    let settled = false;
+    let socket = null;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { socket?.close(); } catch {}
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish({ ok: false, mode, error: 'ws_timeout' }), 5000);
+
+    try {
+      socket = new WebSocket(wsUrl, {
+        headers: {
+          'X-Colab-Runtime-Proxy-Token': proxyToken,
+        },
+      });
+    } catch (err) {
+      finish({ ok: false, mode, error: err?.message || 'ws_init_failed' });
+      return;
+    }
+
+    const msgId = crypto.randomUUID();
+    socket.addEventListener('open', () => {
+      try {
+        const msg = isIdle
+          ? {
+              header: {
+                msg_id: msgId,
+                session: sessionId,
+                username: 'agy-colab-panel',
+                date: new Date().toISOString(),
+                msg_type: 'execute_request',
+                version: '5.3',
+              },
+              parent_header: {},
+              metadata: {},
+              content: {
+                code: '_agy_keepalive = 1',
+                silent: true,
+                store_history: false,
+                user_expressions: {},
+                allow_stdin: false,
+                stop_on_error: false,
+              },
+              channel: 'shell',
+            }
+          : {
+              header: {
+                msg_id: msgId,
+                session: sessionId,
+                username: 'agy-colab-panel',
+                date: new Date().toISOString(),
+                msg_type: 'kernel_info_request',
+                version: '5.3',
+              },
+              parent_header: {},
+              metadata: {},
+              content: {},
+              channel: 'shell',
+            };
+        socket.send(JSON.stringify(msg));
+      } catch (err) {
+        finish({ ok: false, mode, error: err?.message || 'ws_send_failed' });
+      }
+    });
+
+    socket.addEventListener('message', (event) => {
+      try {
+        const payload = JSON.parse(String(event.data || '{}'));
+        if (payload?.parent_header?.msg_id === msgId && (payload.msg_type === 'execute_reply' || payload.msg_type === 'kernel_info_reply')) {
+          finish({ ok: true, mode, status: payload?.content?.status || 'ok' });
+        }
+      } catch {}
+    });
+
+    socket.addEventListener('error', () => finish({ ok: false, mode, error: 'ws_error' }));
+    socket.addEventListener('close', () => finish({ ok: false, mode, error: 'ws_closed' }));
+  });
+}
+
+async function pingRuntimeKeepAlive(conn, runtimeName = '') {
   if (!conn?.url || !conn?.token) return null;
   const base = String(conn.url).replace(/\/$/, '');
   const headers = {
     'X-Colab-Runtime-Proxy-Token': conn.token,
     'Content-Type': 'application/json',
   };
+  let wsResult = null;
+  let kernelCount = 0;
   try {
-    // 1. 获取现有 kernels，若无内核则自动启动一个保活 python3 内核以刷新 last_activity
+    // 1. 获取现有 kernels，若无内核则自动启动一个保活 python3 内核
+    let kernels = [];
     const kRes = await fetch(`${base}/api/kernels`, {
       headers,
       signal: AbortSignal.timeout(7000),
     });
     if (kRes.ok) {
-      const kernels = await kRes.json().catch(() => []);
-      if (!Array.isArray(kernels) || kernels.length === 0) {
-        await fetch(`${base}/api/kernels`, {
+      kernels = await kRes.json().catch(() => []);
+      if (!Array.isArray(kernels)) kernels = [];
+      if (kernels.length === 0) {
+        const created = await fetch(`${base}/api/kernels`, {
           method: 'POST',
           headers,
           body: JSON.stringify({ name: 'python3' }),
           signal: AbortSignal.timeout(8000),
-        }).catch(() => {});
+        }).catch(() => null);
+        if (created?.ok) {
+          const k = await created.json().catch(() => null);
+          if (k?.id) kernels = [k];
+        }
       }
     }
+    kernelCount = kernels.length;
+
+    // 2. 触发代理层 HTTP 活跃请求（resources + sessions）
+    await Promise.allSettled([
+      fetch(`${base}/api/colab/resources`, { headers, signal: AbortSignal.timeout(7000) }),
+      fetch(`${base}/api/sessions`, { headers, signal: AbortSignal.timeout(7000) }),
+    ]);
+
+    // 3. 通过 Kernel WebSocket 发送轻量心跳（优先选 idle 内核静默执行，busy 内核仅发 kernel_info 不干扰训练）
+    const targetKernel = kernels.find((k) => k?.execution_state === 'idle') || kernels[0];
+    if (targetKernel?.id) {
+      wsResult = await touchKernelViaWebSocket(base, conn.token, targetKernel);
+    }
+
     const stRes = await fetch(`${base}/api/status`, {
       headers,
       signal: AbortSignal.timeout(7000),
     });
-    if (stRes.ok) {
-      return await stRes.json().catch(() => null);
-    }
-  } catch {}
+    const statusJson = stRes.ok ? await stRes.json().catch(() => null) : null;
+    logSidecar(
+      'info',
+      'keepalive',
+      `runtime=${runtimeName || base} kernels=${kernelCount} ws=${wsResult ? `${wsResult.mode}:${wsResult.ok ? 'ok' : wsResult.error}` : 'none'} last_activity=${statusJson?.last_activity || 'n/a'}`
+    );
+    return statusJson;
+  } catch (err) {
+    logSidecar('warn', 'keepalive', `runtime=${runtimeName || base} failed: ${err?.message || err}`);
+  }
   return null;
 }
 
@@ -598,12 +739,12 @@ async function enrichRuntimesWithStatus(runtimes = [], { triggerKeepAlive = fals
           } catch {}
         }
 
-        // 如果开启了自动保活且当前无活跃内核或空闲超过 10 分钟，主动触发一次保活续期
+        // 如果开启了自动保活且当前无活跃内核或空闲超过 4 分钟，主动触发一次保活续期
         const curStatus = jupyterStatus || cached.jupyterStatus;
         const lastActMs = curStatus?.last_activity ? new Date(curStatus.last_activity).getTime() : 0;
         const idleMs = lastActMs ? Date.now() - lastActMs : 0;
-        if (triggerKeepAlive || (keepAliveEnabled && (!curStatus || curStatus.kernels === 0 || idleMs > 10 * 60000))) {
-          const refreshedStatus = await pingRuntimeKeepAlive(conn);
+        if (triggerKeepAlive || (keepAliveEnabled && (!curStatus || curStatus.kernels === 0 || idleMs > 4 * 60000))) {
+          const refreshedStatus = await pingRuntimeKeepAlive(conn, key);
           if (refreshedStatus) jupyterStatus = refreshedStatus;
         }
       }
@@ -646,6 +787,79 @@ function pushLog(message, level = 'info') {
   const time = new Date().toTimeString().slice(0, 8);
   queueState.logs.unshift({ time, level, message });
   if (queueState.logs.length > 40) queueState.logs.length = 40;
+  logSidecar(level, 'queue', message);
+}
+
+function normalizeAcceleratorInput(raw) {
+  const s = String(raw || 'NONE')
+    .trim()
+    .toUpperCase()
+    .replace(/^ACCELERATOR_/, '')
+    .replace(/^NVIDIA_/, '');
+  if (!s || s === 'CPU' || s === 'NONE') return 'NONE';
+  if (s === 'TPU') return 'V5E1';
+  return s;
+}
+
+function normalizeShapeInput(raw) {
+  const s = String(raw || 'SHAPE_STANDARD').trim().toUpperCase().replace(/^SHAPE_/, '');
+  if (s === 'HIGHMEM' || s === 'HIGH_MEM' || s === 'HIGH' || s === '高内存') return 'SHAPE_HIGHMEM';
+  return 'SHAPE_STANDARD';
+}
+
+function normalizeVariantInput(raw, accelerator) {
+  const s = String(raw || '').trim().toUpperCase();
+  if (s && s !== 'DEFAULT') {
+    if (s === 'GPU' || s === 'TPU' || s === 'CPU') return `VARIANT_${s}`;
+    return s;
+  }
+  if (!accelerator || accelerator === 'NONE') return 'VARIANT_CPU';
+  if (/^(TPU|V\d)/i.test(accelerator)) return 'VARIANT_TPU';
+  return 'VARIANT_GPU';
+}
+
+function startBackgroundKeepAliveLoop() {
+  let running = false;
+  async function tick(reason = 'timer') {
+    if (running || !keepAliveEnabled) return;
+    running = true;
+    keepAliveStats.runs += 1;
+    keepAliveStats.last_run_at = new Date().toISOString();
+    try {
+      const token = await getValidAccessToken();
+      if (!token) {
+        keepAliveStats.active_runtimes = 0;
+        return;
+      }
+      const rtRes = await colabRequest('GET', '/v1beta/runtimes');
+      const runtimes = rtRes.runtimes || [];
+      keepAliveStats.active_runtimes = runtimes.length;
+      if (runtimes.length > 0) {
+        logSidecar('info', 'keepalive', `background tick (${reason}) checking ${runtimes.length} runtime(s)`);
+        await enrichRuntimesWithStatus(runtimes, { triggerKeepAlive: true });
+      }
+      keepAliveStats.last_ok_at = new Date().toISOString();
+      keepAliveStats.last_error = '';
+    } catch (err) {
+      keepAliveStats.last_error = err?.message || String(err);
+      logSidecar('warn', 'keepalive', `background tick (${reason}) error: ${keepAliveStats.last_error}`);
+    } finally {
+      running = false;
+    }
+  }
+
+  const startupTimer = setTimeout(() => {
+    tick('startup').catch(() => {});
+  }, 25_000);
+  const intervalTimer = setInterval(() => {
+    tick('interval').catch(() => {});
+  }, KEEPALIVE_INTERVAL_MS);
+
+  logSidecar('info', 'keepalive', `background keep-alive loop started (enabled=${keepAliveEnabled}, interval=${KEEPALIVE_INTERVAL_MS / 1000}s)`);
+  return () => {
+    clearTimeout(startupTimer);
+    clearInterval(intervalTimer);
+  };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -863,26 +1077,31 @@ const apiHandlers = {
   async 'runtime.keepalive'(data = {}) {
     if (typeof data.enabled === 'boolean') {
       keepAliveEnabled = data.enabled;
+      saveConfig({ keep_alive_enabled: keepAliveEnabled });
+      logSidecar('info', 'keepalive', `keepAliveEnabled updated to ${keepAliveEnabled}`);
     }
     const rtRes = await colabRequest('GET', '/v1beta/runtimes').catch(() => ({ runtimes: [] }));
-    const runtimes = await enrichRuntimesWithStatus(rtRes.runtimes || [], { triggerKeepAlive: true });
-    return { ok: true, keep_alive_enabled: keepAliveEnabled, runtimes };
+    const shouldPing = data.trigger !== false && keepAliveEnabled;
+    const runtimes = await enrichRuntimesWithStatus(rtRes.runtimes || [], { triggerKeepAlive: shouldPing });
+    return { ok: true, keep_alive_enabled: keepAliveEnabled, keep_alive_stats: keepAliveStats, runtimes };
   },
   async 'runtime.delete'(data = {}) {
     const raw = String(data.name || '').trim();
     if (!raw) return { ok: false, error: '缺少实例名称' };
     const name = raw.startsWith('runtimes/') ? raw : `runtimes/${raw}`;
     await colabRequest('DELETE', `/v1beta/${name}`);
+    logSidecar('info', 'runtime', `deleted runtime ${name}`);
     return { ok: true, deleted: name };
   },
   async 'queue.start'(data = {}) {
     const token = await getValidAccessToken();
     if (!token) return { ok: false, error: '请先登录 Google 账号' };
     const interval = Math.max(15, Math.min(300, Number(data.interval || 30)));
+    const accelerator = normalizeAcceleratorInput(data.accelerator);
     const spec = {
-      variant: String(data.variant || 'DEFAULT'),
-      accelerator: String(data.accelerator || 'NONE'),
-      shape: String(data.shape || 'STANDARD'),
+      variant: normalizeVariantInput(data.variant, accelerator),
+      accelerator,
+      shape: normalizeShapeInput(data.shape),
     };
     queueState.runId += 1;
     const runId = queueState.runId;
@@ -919,8 +1138,10 @@ const apiHandlers = {
 };
 
 const stopNativeOverview = startNativeOverviewIntegration(apiHandlers);
+const stopBackgroundKeepAlive = startBackgroundKeepAliveLoop();
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, async () => {
+    stopBackgroundKeepAlive();
     await stopNativeOverview().catch(() => {});
     process.exit(0);
   });
@@ -973,4 +1194,70 @@ app.api('/api/open-url', async (data = {}) => {
   return { ok: false, error: '仅允许打开插件官方 GitHub 页面' };
 });
 
-app.run();
+// ==================== AI 接管与抢算力 HTTP 控制接口 ====================
+
+app.api('/api/ai/status', async () => {
+  const auth = await apiHandlers.status();
+  return {
+    ...auth,
+    keep_alive_enabled: keepAliveEnabled,
+    keep_alive_stats: keepAliveStats,
+    queue: queueState,
+  };
+});
+
+app.api('/api/ai/overview', async (data = {}) => {
+  const overview = await apiHandlers.overview({ manual: data?.manual !== false });
+  return {
+    ...overview,
+    keep_alive_stats: keepAliveStats,
+    queue: queueState,
+  };
+});
+
+app.api('/api/ai/specs', async () => {
+  const specRes = await colabRequest('GET', '/v1beta/runtimespecs');
+  const specs = (specRes.runtimeSpecs || specRes.specs || []).map(normalizeSpec);
+  return { ok: true, specs };
+});
+
+app.api('/api/ai/queue/start', async (data = {}) => {
+  logSidecar('info', 'ai-api', `queue.start requested: ${JSON.stringify(data)}`);
+  return await apiHandlers['queue.start'](data);
+});
+
+app.api('/api/ai/queue/stop', async () => {
+  logSidecar('info', 'ai-api', 'queue.stop requested');
+  return await apiHandlers['queue.stop']();
+});
+
+app.api('/api/ai/queue/status', async () => {
+  return await apiHandlers['queue.status']();
+});
+
+app.api('/api/ai/runtime/keepalive', async (data = {}) => {
+  logSidecar('info', 'ai-api', `runtime.keepalive requested: ${JSON.stringify(data)}`);
+  return await apiHandlers['runtime.keepalive'](data);
+});
+
+app.api('/api/ai/runtime/delete', async (data = {}) => {
+  logSidecar('info', 'ai-api', `runtime.delete requested: ${JSON.stringify(data)}`);
+  return await apiHandlers['runtime.delete'](data);
+});
+
+app.run().then((server) => {
+  const actualPort = server?.address?.()?.port || Number(process.env.ANTIGRAVITY_SIDECAR_WEB_PORT || 0);
+  if (actualPort) {
+    try {
+      writeJsonSafe(BRIDGE_PATH, {
+        url: `http://127.0.0.1:${actualPort}`,
+        token: process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN || '',
+        pid: process.pid,
+        updatedAt: new Date().toISOString(),
+      });
+      logSidecar('info', 'bridge', `AI control bridge ready on http://127.0.0.1:${actualPort} (${BRIDGE_PATH})`);
+    } catch (err) {
+      logSidecar('warn', 'bridge', `failed to write bridge.json: ${err?.message || err}`);
+    }
+  }
+});
