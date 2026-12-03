@@ -100,7 +100,7 @@ function connectCdp(url) {
 }
 
 function buildInjectedScript(origin) {
-  const version = '1.8.6';
+  const version = '1.9.1';
   return `(() => {
   if (location.origin !== ${JSON.stringify(origin)} || window !== window.top) return;
   if (globalThis.__colabOverviewPanel?.version === ${JSON.stringify(version)} && globalThis.__colabOverviewPanel?.active) return;
@@ -147,50 +147,96 @@ function buildInjectedScript(origin) {
     document.head.appendChild(style);
   }
   style.textContent = \`
+      @keyframes cb-spin { to { transform: rotate(360deg); } }
+      @keyframes cb-pulse { 0%, 100% { box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.16); } 50% { box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.28); } }
       .cb-ov-sec { padding: 4px; border-top: 1px solid var(--border); display: flex; flex-direction: column; font-size: 12px; color: var(--foreground); }
       .cb-ov-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 6px 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--foreground); font: inherit; text-align: left; cursor: pointer; outline: none; }
       .cb-ov-toggle:focus-visible { box-shadow: 0 0 0 1px var(--ring, var(--primary)); }
-      .cb-ov-title { font-size: 12px; line-height: 16px; font-weight: 500; opacity: .5; user-select: none; transition: opacity 150ms ease; }
-      .cb-ov-badge { font-size: 10px; line-height: 1; font-weight: 500; padding: 2px 6px; border-radius: 9999px; background: var(--border); color: var(--foreground); opacity: .5; font-variant-numeric: tabular-nums; white-space: nowrap; transition: opacity 150ms ease; }
+      .cb-ov-title { font-size: 12px; line-height: 16px; font-weight: 500; opacity: .55; user-select: none; transition: opacity 150ms ease; }
+      .cb-ov-badge { font-size: 10px; line-height: 1; font-weight: 500; padding: 2px 6px; border-radius: 9999px; background: var(--border); color: var(--foreground); opacity: .65; font-variant-numeric: tabular-nums; white-space: nowrap; transition: opacity 150ms ease; }
       .cb-ov-badge[data-tone=active] { background: color-mix(in srgb, var(--primary) 18%, transparent); color: var(--primary); opacity: .95; }
-      .cb-ov-badge[data-tone=success] { background: rgba(52, 211, 153, 0.16); color: #34d399; opacity: .95; }
-      .cb-ov-badge[data-tone=warning] { background: rgba(251, 191, 36, 0.18); color: #fbbf24; opacity: .95; }
-      .cb-ov-badge[data-tone=critical] { background: rgba(248, 113, 113, 0.18); color: #f87171; opacity: .95; }
+      .cb-ov-badge[data-tone=success] { background: rgba(34, 197, 94, 0.16); color: #4ade80; opacity: .95; }
+      .cb-ov-badge[data-tone=warning] { background: rgba(245, 158, 11, 0.18); color: #fbbf24; opacity: .95; }
+      .cb-ov-badge[data-tone=critical] { background: rgba(239, 68, 68, 0.18); color: #f87171; opacity: .95; }
       .cb-ov-chev { margin-left: auto; color: var(--muted-foreground); opacity: 0; transform: rotate(0deg); transition: color 150ms ease, opacity 150ms ease, transform 150ms ease; flex-shrink: 0; display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; }
       .cb-ov-toggle[aria-expanded=true] .cb-ov-chev { transform: rotate(90deg); }
       .cb-ov-toggle:hover .cb-ov-title, .cb-ov-toggle:focus-visible .cb-ov-title,
       .cb-ov-toggle:hover .cb-ov-badge, .cb-ov-toggle:focus-visible .cb-ov-badge { opacity: 1; }
       .cb-ov-toggle:hover .cb-ov-chev, .cb-ov-toggle:focus-visible .cb-ov-chev { opacity: 1; color: var(--secondary-foreground); }
-      .cb-ov-body { padding: 4px 8px 6px; display: flex; flex-direction: column; gap: 6px; }
+
+      .cb-ov-body { padding: 4px 6px 8px; display: flex; flex-direction: column; gap: 7px; }
       .cb-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+      .cb-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
       .cb-muted { color: var(--muted-foreground); font-size: 11px; }
-      .cb-pill { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 500; background: color-mix(in srgb, var(--secondary) 85%, transparent); color: var(--foreground); white-space: nowrap; }
-      .cb-pill[data-tone=pro] { background: rgba(251, 191, 36, 0.16); color: #fbbf24; }
-      .cb-pill[data-tone=proplus] { background: rgba(52, 211, 153, 0.16); color: #34d399; }
-      .cb-pill[data-tone=cu] { background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--primary); font-variant-numeric: tabular-nums; }
-      .cb-pill[data-tone=cu-warn] { background: rgba(251, 191, 36, 0.16); color: #fbbf24; font-variant-numeric: tabular-nums; }
-      .cb-btn { height: 22px; min-width: 38px; padding: 0 7px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--border) 90%, transparent); background: color-mix(in srgb, var(--secondary) 75%, transparent); color: var(--foreground); font: inherit; font-size: 11px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; box-sizing: border-box; transition: background 120ms ease, opacity 120ms ease; }
-      .cb-btn:hover:not(:disabled) { background: var(--secondary); }
-      .cb-btn:disabled { opacity: 0.55; cursor: default; }
-      .cb-btn-primary { background: var(--primary); color: var(--primary-foreground, #fff); border-color: transparent; font-weight: 500; }
-      .cb-btn-primary:hover:not(:disabled) { opacity: 0.9; background: var(--primary); }
-      .cb-btn-danger { background: rgba(248, 113, 113, 0.15); color: #f87171; border-color: rgba(248, 113, 113, 0.28); }
-      .cb-btn-danger:hover:not(:disabled) { background: rgba(248, 113, 113, 0.24); }
-      .cb-rt-item { display: flex; flex-direction: column; gap: 5px; padding: 6px 7px; border-radius: 7px; background: color-mix(in srgb, var(--secondary) 60%, transparent); border: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
-      .cb-res-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; font-variant-numeric: tabular-nums; }
-      .cb-res-pill { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: space-between; gap: 4px; height: 21px; padding: 0 6px; border-radius: 6px; font-size: 10.5px; white-space: nowrap; box-sizing: border-box; background: color-mix(in srgb, var(--secondary) 92%, transparent); color: var(--foreground); }
-      .cb-res-bar { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--primary); transition: width 200ms ease; }
-      .cb-res-pill[data-tone=warning] .cb-res-bar { background: #fbbf24; }
-      .cb-res-pill[data-tone=critical] .cb-res-bar { background: #f87171; }
+
+      .cb-surface { border-radius: 9px; background: color-mix(in srgb, var(--foreground) 3.5%, transparent); border: 1px solid color-mix(in srgb, var(--border) 78%, transparent); padding: 8px 9px; display: flex; flex-direction: column; gap: 7px; }
+      .cb-hero { padding: 8px 10px; gap: 5px; }
+      .cb-cu-val { display: inline-flex; align-items: baseline; gap: 4px; font-variant-numeric: tabular-nums; }
+      .cb-cu-num { font-size: 17px; font-weight: 650; line-height: 1.1; letter-spacing: -0.02em; color: var(--foreground); }
+      .cb-cu-num.warn { color: #fbbf24; }
+      .cb-cu-unit { font-size: 11px; font-weight: 500; color: var(--muted-foreground); }
+
       .cb-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted-foreground); flex-shrink: 0; }
-      .cb-dot.online { background: #34d399; box-shadow: 0 0 6px rgba(52, 211, 153, 0.5); }
-      .cb-dot.queuing { background: #fbbf24; box-shadow: 0 0 6px rgba(251, 191, 36, 0.6); }
-      .cb-input, .cb-select, .cb-textarea { width: 100%; border-radius: 6px; border: 1px solid var(--border); background: color-mix(in srgb, var(--secondary) 75%, transparent); color: var(--foreground); font: inherit; font-size: 11px; padding: 4px 6px; outline: none; box-sizing: border-box; }
+      .cb-dot.online { background: #22c55e; box-shadow: 0 0 0 2.5px rgba(34, 197, 94, 0.2); }
+      .cb-dot.queuing { background: #f59e0b; animation: cb-pulse 1.6s ease-in-out infinite; }
+
+      .cb-tier { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 999px; font-size: 10px; font-weight: 600; letter-spacing: 0.03em; background: color-mix(in srgb, var(--foreground) 8%, transparent); color: var(--muted-foreground); white-space: nowrap; }
+      .cb-tier[data-tone=pro] { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
+      .cb-tier[data-tone=proplus] { background: rgba(34, 197, 94, 0.16); color: #4ade80; }
+
+      .cb-chip { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 5px; font-size: 10px; font-weight: 500; background: color-mix(in srgb, var(--foreground) 7%, transparent); color: var(--muted-foreground); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+      .cb-icon-btn { appearance: none; width: 24px; height: 24px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--muted-foreground); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; transition: background 120ms ease, color 120ms ease; }
+      .cb-icon-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--foreground) 8%, transparent); color: var(--foreground); }
+      .cb-icon-btn:disabled { opacity: 0.45; cursor: default; }
+      .cb-icon-btn svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+      .cb-icon-btn.spinning svg { animation: cb-spin 0.85s linear infinite; }
+
+      .cb-btn { height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--border) 90%, transparent); background: color-mix(in srgb, var(--foreground) 7%, transparent); color: var(--foreground); font: inherit; font-size: 11px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; white-space: nowrap; box-sizing: border-box; transition: background 120ms ease, opacity 120ms ease; }
+      .cb-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--foreground) 12%, transparent); }
+      .cb-btn:disabled { opacity: 0.5; cursor: default; }
+      .cb-btn-sm { height: 21px; padding: 0 7px; font-size: 10.5px; }
+      .cb-btn-primary { background: var(--primary); color: var(--primary-foreground, #fff); border-color: transparent; }
+      .cb-btn-primary:hover:not(:disabled) { opacity: 0.9; background: var(--primary); }
+      .cb-btn-danger { background: rgba(239, 68, 68, 0.14); color: #f87171; border-color: rgba(239, 68, 68, 0.25); }
+      .cb-btn-danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.22); }
+      .cb-btn-ghost { background: transparent; border-color: transparent; color: var(--muted-foreground); }
+      .cb-btn-ghost:hover:not(:disabled) { background: color-mix(in srgb, var(--foreground) 7%, transparent); color: var(--foreground); }
+
+      .cb-empty { display: flex; align-items: center; justify-content: space-between; padding: 6px 9px; border-radius: 8px; background: color-mix(in srgb, var(--foreground) 2.5%, transparent); border: 1px dashed color-mix(in srgb, var(--border) 75%, transparent); font-size: 11px; color: var(--muted-foreground); }
+
+      .cb-meter-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; font-variant-numeric: tabular-nums; }
+      .cb-meter { display: flex; flex-direction: column; gap: 4px; padding: 5px 7px; border-radius: 6px; background: color-mix(in srgb, var(--background) 45%, transparent); border: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+      .cb-meter-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 10.5px; }
+      .cb-meter-val { color: var(--foreground); font-weight: 500; }
+      .cb-meter-track { height: 3.5px; border-radius: 999px; background: color-mix(in srgb, var(--foreground) 10%, transparent); overflow: hidden; }
+      .cb-meter-fill { height: 100%; border-radius: 999px; background: var(--primary); transition: width 220ms ease; }
+      .cb-meter[data-tone=warning] .cb-meter-fill { background: #f59e0b; }
+      .cb-meter[data-tone=critical] .cb-meter-fill { background: #ef4444; }
+      .cb-rt-meta { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 10.5px; color: var(--muted-foreground); padding-top: 3px; border-top: 1px solid color-mix(in srgb, var(--border) 55%, transparent); font-variant-numeric: tabular-nums; }
+
+      .cb-input, .cb-select, .cb-textarea { width: 100%; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--border) 90%, transparent); background: color-mix(in srgb, var(--background) 55%, transparent); color: var(--foreground); font: inherit; font-size: 11px; padding: 5px 7px; outline: none; box-sizing: border-box; transition: border-color 140ms ease; }
+      .cb-input:focus, .cb-select:focus, .cb-textarea:focus { border-color: var(--primary); }
+      .cb-select { height: 27px; padding: 0 7px; cursor: pointer; }
       .cb-select option { background: var(--background, #121216); color: var(--foreground, #f4f4f6); }
-      .cb-textarea { min-height: 52px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; }
-      .cb-err { padding: 4px 6px; border-radius: 6px; background: rgba(248, 113, 113, 0.14); color: #f87171; font-size: 11px; word-break: break-word; }
-      .cb-toast { font-size: 11px; color: #34d399; }
-      .cb-queue-box { display: flex; flex-direction: column; gap: 5px; padding-top: 4px; border-top: 1px dashed color-mix(in srgb, var(--border) 70%, transparent); }
+      .cb-textarea { min-height: 54px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; }
+
+      .cb-queue-ctrl { display: flex; align-items: center; gap: 6px; }
+      .cb-interval { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 7px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--border) 90%, transparent); background: color-mix(in srgb, var(--background) 55%, transparent); font-size: 11px; color: var(--muted-foreground); flex: none; }
+      .cb-interval input { width: 30px; border: 0; background: transparent; color: var(--foreground); font: inherit; font-weight: 500; text-align: center; outline: none; font-variant-numeric: tabular-nums; }
+      .cb-interval input::-webkit-inner-spin-button, .cb-interval input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+      .cb-queue-cta { flex: 1; height: 26px; }
+      .cb-log-strip { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 7px; border-radius: 6px; background: color-mix(in srgb, var(--background) 45%, transparent); font-size: 10.5px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+      .cb-log-strip[data-level=success] { background: rgba(34, 197, 94, 0.12); color: #4ade80; }
+      .cb-log-strip[data-level=warn] { background: rgba(245, 158, 11, 0.12); color: #fbbf24; }
+      .cb-log-strip[data-level=error] { background: rgba(239, 68, 68, 0.12); color: #f87171; }
+
+      .cb-step-links { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+      .cb-step-chip { font-size: 10px; color: var(--muted-foreground); background: color-mix(in srgb, var(--foreground) 7%, transparent); border-radius: 5px; padding: 2px 6px; text-decoration: none; }
+      .cb-step-chip:hover { color: var(--foreground); background: color-mix(in srgb, var(--primary) 16%, transparent); }
+
+      .cb-err { padding: 6px 8px; border-radius: 7px; background: rgba(239, 68, 68, 0.13); border: 1px solid rgba(239, 68, 68, 0.24); color: #f87171; font-size: 11px; line-height: 1.45; word-break: break-word; }
+      .cb-toast { font-size: 10.5px; font-weight: 500; color: #4ade80; background: rgba(34, 197, 94, 0.14); padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
     \`;
 
   const STORAGE_OPEN_KEY = 'colab-overview-sec-open';
@@ -376,6 +422,15 @@ function buildInjectedScript(origin) {
       state.quotaProjectId = st.quota_project_id || '';
       state.loginState = st.login_state || 'idle';
       state.authUrl = st.auth_url || '';
+      if (st.ui_prefs) {
+        if (typeof st.ui_prefs.selected_spec_key === 'string' && st.ui_prefs.selected_spec_key) {
+          state.selectedSpecKey = st.ui_prefs.selected_spec_key;
+          try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+        }
+        if (Number.isFinite(Number(st.ui_prefs.interval_sec))) {
+          state.intervalSec = Math.max(15, Math.min(300, Number(st.ui_prefs.interval_sec)));
+        }
+      }
       if (st.login_error) state.error = st.login_error;
       if (!state.hasClientId) state.showSettings = true;
 
@@ -519,7 +574,7 @@ function buildInjectedScript(origin) {
       const rb = mountEl.querySelector('[data-action="refresh"]');
       if (rb) {
         rb.disabled = Boolean(state.loading || !state.authenticated);
-        rb.textContent = state.loading ? '同步中' : '刷新';
+        rb.classList.toggle('spinning', Boolean(state.loading));
       }
       return;
     }
@@ -529,44 +584,13 @@ function buildInjectedScript(origin) {
 
     let bodyHtml = '';
     if (state.open) {
-      let balanceHtml = '';
-      if (state.authenticated) {
-        const ccu = state.ccuInfo;
-        if (ccu?.ok && ccu.balance != null) {
-          const bal = Number(ccu.balance);
-          const balStr = bal >= 100 ? bal.toFixed(1) : bal.toFixed(2);
-          const rate = Number(ccu.hourly_rate || 0);
-          const etaPart = rate > 0 && bal > 0 ? \` · 预计还可用 \${(bal / rate).toFixed(1)}h\` : '';
-          const tip = \`剩余计算单元: \${bal.toFixed(2)} CU | 当前消耗速率: \${rate.toFixed(2)} CU/h\${etaPart}\${ccu.stale ? ' (缓存)' : ''}\`;
-          balanceHtml = \`<span class="cb-pill" data-tone="\${bal < 10 ? 'cu-warn' : 'cu'}" title="\${escapeHtml(tip)}">剩余 \${escapeHtml(balStr)} CU</span>\`;
-        } else if (ccu?.needs_reauth || !state.hasBalanceScope) {
-          balanceHtml = \`<span class="cb-muted" title="请退出后重新登录即可显示精确剩余 CU 余额">需重登查余额</span>\`;
-        } else if (ccu?.error) {
-          balanceHtml = \`<span class="cb-muted" title="\${escapeHtml(ccu.error)}">余额未返回</span>\`;
-        }
-      }
-
-      const topRow = \`
-        <div class="cb-row">
-          <div style="display:flex;align-items:center;gap:5px;min-width:0;flex-wrap:wrap;">
-            <span class="cb-dot \${state.queue?.running ? 'queuing' : state.authenticated ? 'online' : ''}"></span>
-            \${state.authenticated ? \`<span class="cb-pill" data-tone="\${tier.tone}">\${escapeHtml(tier.label)}</span>\${balanceHtml}\` : \`<span class="cb-muted">\${state.hasClientId ? '未登录 OAuth' : '需配置 OAuth'}</span>\`}
-            \${state.toastMsg ? \`<span class="cb-toast">\${escapeHtml(state.toastMsg)}</span>\` : ''}
-          </div>
-          <div style="display:flex;align-items:center;gap:4px;flex:none;">
-            <button type="button" class="cb-btn" data-action="refresh" \${state.loading || !state.authenticated ? 'disabled' : ''}>\${state.loading ? '同步中' : '刷新'}</button>
-            <button type="button" class="cb-btn" data-action="toggle-settings">\${state.showSettings ? '收起' : '配置'}</button>
-          </div>
-        </div>
-      \`;
-
       const errHtml = state.error
         ? \`<div class="cb-err" style="display:flex;flex-direction:column;gap:5px;">
             <span>\${escapeHtml(state.error)}</span>
             \${state.authenticated && (state.needsReauth || state.loginState === 'pending') ? \`
               <div class="cb-row" style="justify-content:flex-end;gap:4px;">
-                \${state.authUrl && state.loginState === 'pending' ? \`<button type="button" class="cb-btn" data-action="copy-auth-url">复制链接</button>\` : ''}
-                <button type="button" class="cb-btn cb-btn-primary" data-action="login" \${state.loginState === 'pending' ? 'disabled' : ''}>
+                \${state.authUrl && state.loginState === 'pending' ? \`<button type="button" class="cb-btn cb-btn-sm" data-action="copy-auth-url">复制链接</button>\` : ''}
+                <button type="button" class="cb-btn cb-btn-sm cb-btn-primary" data-action="login" \${state.loginState === 'pending' ? 'disabled' : ''}>
                   \${state.loginState === 'pending' ? '等待浏览器授权...' : '重新授权'}
                 </button>
               </div>
@@ -574,233 +598,294 @@ function buildInjectedScript(origin) {
           </div>\`
         : '';
 
-      const settingsHtml = state.showSettings ? \`
-        <div class="cb-rt-item">
-          <div class="cb-row">
-            <span style="font-weight:500;font-size:11px;">OAuth 凭证 (\${escapeHtml(state.hasClientId ? state.clientIdPreview : '未配置')})</span>
-            \${state.authenticated ? \`<button type="button" class="cb-btn cb-btn-danger" data-action="logout">退出</button>\` : ''}
-          </div>
-          <div class="cb-muted" style="font-size:10.5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-            <span>申请直达:</span>
-            <a href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:none;">1.启用API</a>
-            <span>·</span>
-            <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:none;">2.测试用户</a>
-            <span>·</span>
-            <a href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:none;">3.权限范围</a>
-            <span>·</span>
-            <a href="https://console.cloud.google.com/apis/credentials/oauthclient" target="_blank" rel="noopener noreferrer" style="color:var(--primary);text-decoration:none;">4.桌面凭证</a>
-          </div>
-          <textarea class="cb-textarea" data-field="secret-json" placeholder="粘贴 client_secret.json 全文"></textarea>
-          <input class="cb-input" data-field="project-id" type="text" placeholder="Quota Project ID (可选)" value="\${escapeHtml(state.quotaProjectId)}" />
-          <div class="cb-row" style="justify-content:flex-end;">
-            <button type="button" class="cb-btn cb-btn-primary" data-action="save-config">保存配置</button>
-          </div>
-        </div>
-      \` : '';
-
-      let mainHtml = '';
-      if (!state.authenticated) {
-        mainHtml = \`
-          <div class="cb-row" style="padding-top:2px;">
-            <button type="button" class="cb-btn cb-btn-primary" style="width:100%;height:26px;" data-action="login" \${!state.hasClientId || state.loginState === 'pending' ? 'disabled' : ''}>
-              \${state.loginState === 'pending' ? '等待浏览器授权...' : '使用 Google 账号登录'}
-            </button>
-          </div>
-          \${state.authUrl ? \`
-            <div class="cb-row">
-              <span class="cb-muted">浏览器未弹出？</span>
-              <button type="button" class="cb-btn" data-action="copy-auth-url">复制授权链接</button>
+      if (state.showSettings) {
+        bodyHtml = \`
+          <div class="cb-ov-body">
+            \${errHtml}
+            <div class="cb-surface">
+              <div class="cb-row">
+                <button type="button" class="cb-btn cb-btn-sm cb-btn-ghost" data-action="toggle-settings" style="padding-left:2px;">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                  <span>返回</span>
+                </button>
+                <span class="cb-muted" style="font-size:10.5px;">\${escapeHtml(state.hasClientId ? state.clientIdPreview : '未配置')}</span>
+                \${state.authenticated ? \`<button type="button" class="cb-btn cb-btn-sm cb-btn-danger" data-action="logout">退出</button>\` : ''}
+              </div>
+              <div class="cb-step-links">
+                <a class="cb-step-chip" href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" target="_blank" rel="noopener noreferrer">1.启用API</a>
+                <a class="cb-step-chip" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">2.测试用户</a>
+                <a class="cb-step-chip" href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener noreferrer">3.权限范围</a>
+                <a class="cb-step-chip" href="https://console.cloud.google.com/apis/credentials/oauthclient" target="_blank" rel="noopener noreferrer">4.桌面凭证</a>
+              </div>
+              <textarea class="cb-textarea" data-field="secret-json" placeholder="粘贴 client_secret.json 全文"></textarea>
+              <input class="cb-input" data-field="project-id" type="text" placeholder="Quota Project ID (可选)" value="\${escapeHtml(state.quotaProjectId)}" />
+              <div class="cb-row" style="justify-content:flex-end;">
+                <button type="button" class="cb-btn cb-btn-primary" data-action="save-config">保存配置</button>
+              </div>
             </div>
-          \` : ''}
+          </div>
         \`;
       } else {
-        const rtHtml = state.runtimes.length === 0
-          ? \`<div class="cb-row"><span class="cb-muted">当前无运行中实例</span><span class="cb-muted">0 台</span></div>\`
-          : state.runtimes.map((rt, idx) => {
-              const spec = rt.runtimeSpec || {};
-              const conn = rt.connectionInfo || {};
-              const jst = rt.jupyterStatus || {};
-              const res = rt.resources || {};
-              const rawAccel = String(spec.accelerator || 'NONE').replace(/^ACCELERATOR_TYPE_/, '');
-              const accel = rawAccel && rawAccel !== 'NONE' ? rawAccel : 'CPU';
-              const shape = formatShapeLabel(spec.shape);
-              const region = parseRegionFromUrl(conn.url);
-              const shortId = String(rt.name || '').replace(/^runtimes\\//, '').slice(0, 12);
+        let cuHeroHtml = '';
+        let rateCaption = '';
+        if (state.authenticated) {
+          const ccu = state.ccuInfo;
+          if (ccu?.ok && ccu.balance != null) {
+            const bal = Number(ccu.balance);
+            const balStr = bal >= 100 ? bal.toFixed(1) : bal.toFixed(2);
+            const rate = Number(ccu.hourly_rate || 0);
+            const etaPart = rate > 0 && bal > 0 ? \` · 约 \${(bal / rate).toFixed(1)}h\` : '';
+            const tip = \`剩余计算单元: \${bal.toFixed(2)} CU | 消耗速率: \${rate.toFixed(2)} CU/h\${etaPart}\${ccu.stale ? ' (缓存)' : ''}\`;
+            cuHeroHtml = \`
+              <span class="cb-cu-val" title="\${escapeHtml(tip)}">
+                <span class="cb-cu-num \${bal < 10 ? 'warn' : ''}">\${escapeHtml(balStr)}</span>
+                <span class="cb-cu-unit">CU</span>
+              </span>
+            \`;
+            rateCaption = rate > 0 ? \`\${rate.toFixed(2)} CU/h\${etaPart}\` : '';
+          } else if (ccu?.needs_reauth || !state.hasBalanceScope) {
+            cuHeroHtml = \`<span class="cb-muted" title="请退出后重新登录即可显示精确剩余 CU 余额">需重登查余额</span>\`;
+          } else if (ccu?.error) {
+            cuHeroHtml = \`<span class="cb-muted" title="\${escapeHtml(ccu.error)}">余额未返回</span>\`;
+          } else {
+            cuHeroHtml = \`<span class="cb-cu-val"><span class="cb-cu-num">--</span><span class="cb-cu-unit">CU</span></span>\`;
+          }
+        }
 
-              const now = Date.now();
-              const startedMs = jst.started ? new Date(jst.started).getTime() : NaN;
-              const lastActMs = jst.last_activity ? new Date(jst.last_activity).getTime() : NaN;
-              const expireMs = conn.expireTime ? new Date(conn.expireTime).getTime() : NaN;
-
-              const upMs = Number.isFinite(startedMs) ? Math.max(0, now - startedMs) : null;
-              const idleMs = Number.isFinite(lastActMs) ? Math.max(0, now - lastActMs) : null;
-              const maxLifeHours = tier.label.includes('PRO') ? 24 : 12;
-              const idleReleaseMs = idleMs != null ? Math.max(0, 90 * 60000 - idleMs) : null;
-              const lifeReleaseMs = upMs != null ? Math.max(0, maxLifeHours * 3600000 - upMs) : null;
-              const idleWarn = idleMs != null && idleMs >= 20 * 60000 && !(jst.kernels > 0 && jst.connections > 0);
-              const kernels = Number(jst.kernels || 0);
-              const conns = Number(jst.connections || 0);
-
-              // 解析内存、GPU 显存/核心占用、磁盘
-              const memTotal = Number(res.memory?.totalBytes || 0);
-              const memFree = Number(res.memory?.freeBytes || 0);
-              const memUsed = memTotal > 0 ? Math.max(0, memTotal - memFree) : 0;
-              const memPct = memTotal > 0 ? Math.min(100, Math.round((memUsed / memTotal) * 100)) : null;
-
-              const gpu = Array.isArray(res.gpus) && res.gpus.length ? res.gpus[0] : null;
-              const vramTotal = Number(gpu?.memoryTotalBytes || 0);
-              const vramUsed = Number(gpu?.memoryUsedBytes || 0);
-              const vramPct = vramTotal > 0 ? Math.min(100, Math.round((vramUsed / vramTotal) * 100)) : null;
-              const gpuUtilRaw = typeof gpu?.gpuUtilization === 'number' ? gpu.gpuUtilization : null;
-              const gpuUtilPct = gpuUtilRaw != null ? Math.min(100, Math.round(gpuUtilRaw <= 1 && gpuUtilRaw > 0 ? gpuUtilRaw * 100 : gpuUtilRaw)) : null;
-
-              const disk = Array.isArray(res.disks) && res.disks.length ? res.disks[0]?.filesystem || res.disks[0] : null;
-              const diskTotal = Number(disk?.totalBytes || 0);
-              const diskUsed = Number(disk?.usedBytes || 0);
-              const diskPct = diskTotal > 0 ? Math.min(100, Math.round((diskUsed / diskTotal) * 100)) : null;
-
-              const resPills = [];
-              if (memPct != null) {
-                const diskTip = diskTotal > 0 ? \` | 磁盘: \${formatGiB(diskUsed, 1)} / \${formatGiB(diskTotal, 0)} GB (\${diskPct}%)\` : '';
-                resPills.push(\`
-                  <div class="cb-res-pill" data-tone="\${toneForPct(memPct)}" title="系统内存 (RAM): \${formatGiB(memUsed, 2)} / \${formatGiB(memTotal, 1)} GB (\${memPct}%)\${escapeHtml(diskTip)}">
-                    <span class="cb-muted" style="font-size:10px;">RAM</span>
-                    <span>\${escapeHtml(formatGiB(memUsed, 1))}/\${escapeHtml(formatGiB(memTotal, 0))}G</span>
-                    <span class="cb-res-bar" style="width:\${memPct}%"></span>
-                  </div>
-                \`);
-              }
-              if (gpu && vramPct != null) {
-                const gpuName = gpu.name || accel;
-                const utilLabel = gpuUtilPct != null ? \` · \${gpuUtilPct}%\` : '';
-                const barPct = Math.max(vramPct, gpuUtilPct || 0);
-                resPills.push(\`
-                  <div class="cb-res-pill" data-tone="\${toneForPct(barPct)}" title="\${escapeHtml(gpuName)} 显存: \${formatGiB(vramUsed, 2)} / \${formatGiB(vramTotal, 1)} GB (\${vramPct}%) | GPU 算力负载: \${gpuUtilPct ?? 0}%">
-                    <span class="cb-muted" style="font-size:10px;">GPU\${escapeHtml(utilLabel)}</span>
-                    <span>\${escapeHtml(formatGiB(vramUsed, 1))}/\${escapeHtml(formatGiB(vramTotal, 1))}G</span>
-                    <span class="cb-res-bar" style="width:\${barPct}%"></span>
-                  </div>
-                \`);
-              } else if (diskPct != null) {
-                resPills.push(\`
-                  <div class="cb-res-pill" data-tone="\${toneForPct(diskPct)}" title="磁盘占用: \${formatGiB(diskUsed, 2)} / \${formatGiB(diskTotal, 1)} GB (\${diskPct}%)">
-                    <span class="cb-muted" style="font-size:10px;">Disk</span>
-                    <span>\${escapeHtml(formatGiB(diskUsed, 1))}/\${escapeHtml(formatGiB(diskTotal, 0))}G</span>
-                    <span class="cb-res-bar" style="width:\${diskPct}%"></span>
-                  </div>
-                \`);
-              }
-
-              const rate = estimateSpecRate(accel, spec.shape);
-              const hoursRun = upMs != null ? upMs / 3600000 : null;
-              const usedCu = hoursRun != null ? hoursRun * rate.cuPerHour : null;
-              const usedUsd = hoursRun != null ? hoursRun * rate.usdPerHour : null;
-
-              const timeBadges = [];
-              if (upMs != null) {
-                const startClock = formatClockTime(jst.started);
-                const lifeTip = lifeReleaseMs != null ? \`，上限剩余约 \${formatDurationShort(lifeReleaseMs)} (最长 \${maxLifeHours}h)\` : '';
-                timeBadges.push(\`<span title="启动于 \${escapeHtml(startClock)}\${escapeHtml(lifeTip)}">运行 \${escapeHtml(formatDurationShort(upMs))}</span>\`);
-              }
-              if (usedCu != null) {
-                const cuStr = usedCu < 10 ? usedCu.toFixed(2) : usedCu.toFixed(1);
-                const usdStr = usedUsd < 0.01 && usedUsd > 0 ? '<$0.01' : \`$\${usedUsd.toFixed(2)}\`;
-                timeBadges.push(\`<span style="color:var(--foreground);font-weight:500;" title="参考消耗速率: ~\${rate.cuPerHour.toFixed(2)} CU/h ($\${rate.usdPerHour.toFixed(2)}/h，按 $9.99/100 CU 折算)">~\${escapeHtml(cuStr)} CU (\${escapeHtml(usdStr)})</span>\`);
-              } else {
-                timeBadges.push(\`<span title="参考消耗速率 (按 $9.99/100 CU 折算)">~\${rate.cuPerHour.toFixed(2)} CU/h ($\${rate.usdPerHour.toFixed(2)}/h)</span>\`);
-              }
-              if (idleReleaseMs != null) {
-                const actClock = formatClockTime(jst.last_activity);
-                const idleStyle = idleWarn ? 'color:#fbbf24;font-weight:500;' : '';
-                timeBadges.push(\`<span style="\${idleStyle}" title="最后活跃 \${escapeHtml(actClock)}（已空闲 \${escapeHtml(formatDurationShort(idleMs))}，Colab 空闲约 90m 自动释放）">闲置 ~\${escapeHtml(formatDurationShort(idleReleaseMs))}</span>\`);
-              } else if (Number.isFinite(expireMs) && expireMs > now) {
-                timeBadges.push(\`<span title="连接 Token 刷新时间 \${escapeHtml(formatClockTime(conn.expireTime))}">凭证 \${escapeHtml(formatDurationShort(expireMs - now))}</span>\`);
-              }
-              if (jst.started) {
-                const kStyle = kernels > 0 ? 'color:#34d399;' : '';
-                timeBadges.push(\`<span style="\${kStyle}" title="Jupyter 活跃内核数: \${kernels}，连接数: \${conns}">内核 \${kernels}</span>\`);
-              }
-
-              return \`
-                <div class="cb-rt-item">
-                  <div class="cb-row">
-                    <div style="display:flex;align-items:center;gap:5px;font-weight:600;min-width:0;flex-wrap:wrap;" title="实例 ID: \${escapeHtml(shortId || rt.name || '-')} | 费率: ~\${rate.cuPerHour.toFixed(2)} CU/h ($\${rate.usdPerHour.toFixed(2)}/h)">
-                      <span class="cb-dot online"></span>
-                      <span>\${escapeHtml(accel)}</span>
-                      <span class="cb-pill">\${escapeHtml(shape)}</span>
-                      \${region ? \`<span class="cb-pill" style="opacity:0.8;font-weight:400;" title="机房区域: \${escapeHtml(region.code)}">\${escapeHtml(region.label)}</span>\` : ''}
-                      <span class="cb-pill" style="opacity:0.85;font-weight:400;" title="每小时消耗约 \${rate.cuPerHour.toFixed(2)} 算力单元 (约 $\${rate.usdPerHour.toFixed(2)}/h)">\${rate.cuPerHour.toFixed(1)} CU/h</span>
-                    </div>
-                    <div style="display:flex;align-items:center;gap:4px;">
-                      <button type="button" class="cb-btn" data-action="keepalive-now" title="立即刷新连接 Token (顺延 60m) 并激活 Jupyter 内核重置 90m 闲置释放倒计时（当前已默认开启后台自动保活）">续期</button>
-                      <button type="button" class="cb-btn cb-btn-danger" data-action="delete-rt" data-idx="\${idx}">释放</button>
-                    </div>
-                  </div>
-                  \${resPills.length ? \`<div class="cb-res-grid">\${resPills.join('')}</div>\` : ''}
-                  \${timeBadges.length ? \`
-                    <div class="cb-row cb-muted" style="font-size:10.5px;justify-content:flex-start;gap:6px;flex-wrap:wrap;">
-                      \${timeBadges.join('<span>·</span>')}
-                    </div>
-                  \` : ''}
-                </div>
-              \`;
-            }).join('');
-
-        const sortedSpecs = [...state.specs].sort((a, b) => {
-          if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
-          const aCpu = a.accelerator === 'NONE' ? 1 : 0;
-          const bCpu = b.accelerator === 'NONE' ? 1 : 0;
-          return aCpu - bCpu;
-        });
-
-        const optionsHtml = sortedSpecs.length
-          ? sortedSpecs.map(s => {
-              const k = specKey(s);
-              const rawAccel = String(s.accelerator || 'NONE').replace(/^ACCELERATOR_TYPE_/, '');
-              const accel = rawAccel === 'NONE' ? 'CPU' : rawAccel;
-              const rawShape = String(s.shape || 'STANDARD').replace(/^SHAPE_/, '');
-              const shape = rawShape === 'HIGHMEM' ? '高内存' : rawShape === 'STANDARD' ? '标准' : rawShape;
-              const rate = estimateSpecRate(accel, rawShape);
-              const priceTag = \`~\${rate.cuPerHour.toFixed(1)}CU/h ($\${rate.usdPerHour.toFixed(2)}/h)\`;
-              const disabled = !s.eligible ? 'disabled' : '';
-              const selected = k === state.selectedSpecKey ? 'selected' : '';
-              return \`<option value="\${escapeHtml(k)}" \${selected} \${disabled}>\${escapeHtml(accel)} (\${escapeHtml(shape)}) · \${escapeHtml(priceTag)}\${!s.eligible ? ' [无权限]' : ''}</option>\`;
-            }).join('')
-          : '<option value="">默认规格 (GPU/CPU)</option>';
-
-        const q = state.queue || {};
-        const lastLog = q.logs && q.logs.length ? q.logs[0] : null;
-
-        const queueHtml = \`
-          <div class="cb-queue-box">
+        const heroRow = \`
+          <div class="cb-surface cb-hero">
             <div class="cb-row">
-              <select class="cb-select" data-field="spec-select" style="flex:1;min-width:0;" \${q.running ? 'disabled' : ''}>
-                \${optionsHtml}
-              </select>
-              <input class="cb-input" data-field="interval-sec" type="number" min="15" max="300" value="\${escapeHtml(state.intervalSec)}" title="轮询间隔(秒)" style="width:46px;text-align:center;flex:none;" \${q.running ? 'disabled' : ''} />
-              \${q.running
-                ? \`<button type="button" class="cb-btn cb-btn-danger" data-action="stop-queue" style="flex:none;">停止</button>\`
-                : \`<button type="button" class="cb-btn cb-btn-primary" data-action="start-queue" style="flex:none;">抢算力</button>\`
-              }
+              <div class="cb-left">
+                <span class="cb-dot \${state.queue?.running ? 'queuing' : state.authenticated ? 'online' : ''}"></span>
+                \${state.authenticated
+                  ? \`\${cuHeroHtml}<span class="cb-tier" data-tone="\${tier.tone}">\${escapeHtml(tier.label)}</span>\`
+                  : \`<span class="cb-muted">\${state.hasClientId ? '未登录 OAuth' : '需配置 OAuth'}</span>\`
+                }
+                \${state.toastMsg ? \`<span class="cb-toast">\${escapeHtml(state.toastMsg)}</span>\` : ''}
+              </div>
+              <div style="display:flex;align-items:center;gap:2px;flex:none;">
+                <button type="button" class="cb-icon-btn \${state.loading ? 'spinning' : ''}" data-action="refresh" title="刷新算力与实例状态" \${state.loading || !state.authenticated ? 'disabled' : ''}>
+                  <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+                <button type="button" class="cb-icon-btn" data-action="toggle-settings" title="OAuth 凭证配置">
+                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                </button>
+              </div>
             </div>
-            \${(q.running || q.attempts > 0) ? \`
-              <div class="cb-row cb-muted">
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">\${escapeHtml(q.status_text || '空闲')}</span>
-                <span style="flex:none;">#\${escapeHtml(q.attempts || 0)}</span>
-              </div>
-            \` : ''}
-            \${lastLog ? \`
-              <div class="cb-muted" style="font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="\${escapeHtml(lastLog.message)}">
-                [\${escapeHtml(lastLog.time)}] \${escapeHtml(String(lastLog.message || '').replace(/SHAPE_STANDARD/g, '标准').replace(/SHAPE_HIGHMEM/g, '高内存'))}
-              </div>
-            \` : ''}
+            \${rateCaption ? \`<div class="cb-muted" style="font-size:10.5px;">消耗速率 \${escapeHtml(rateCaption)}</div>\` : ''}
           </div>
         \`;
 
-        mainHtml = rtHtml + queueHtml;
-      }
+        let mainHtml = '';
+        if (!state.authenticated) {
+          mainHtml = \`
+            <div class="cb-surface" style="gap:6px;">
+              <button type="button" class="cb-btn cb-btn-primary" style="width:100%;height:28px;" data-action="login" \${!state.hasClientId || state.loginState === 'pending' ? 'disabled' : ''}>
+                \${state.loginState === 'pending' ? '等待浏览器授权...' : '使用 Google 账号登录'}
+              </button>
+              \${state.authUrl ? \`
+                <div class="cb-row">
+                  <span class="cb-muted">浏览器未弹出？</span>
+                  <button type="button" class="cb-btn cb-btn-sm" data-action="copy-auth-url">复制授权链接</button>
+                </div>
+              \` : ''}
+            </div>
+          \`;
+        } else {
+          const rtHtml = state.runtimes.length === 0
+            ? \`<div class="cb-empty"><span>暂无运行中实例</span><span class="cb-chip">0 台</span></div>\`
+            : state.runtimes.map((rt, idx) => {
+                const spec = rt.runtimeSpec || {};
+                const conn = rt.connectionInfo || {};
+                const jst = rt.jupyterStatus || {};
+                const res = rt.resources || {};
+                const rawAccel = String(spec.accelerator || 'NONE').replace(/^ACCELERATOR_TYPE_/, '');
+                const accel = rawAccel && rawAccel !== 'NONE' ? rawAccel : 'CPU';
+                const shape = formatShapeLabel(spec.shape);
+                const region = parseRegionFromUrl(conn.url);
+                const shortId = String(rt.name || '').replace(/^runtimes\\//, '').slice(0, 12);
 
-      bodyHtml = \`<div class="cb-ov-body">\${topRow}\${errHtml}\${settingsHtml}\${mainHtml}</div>\`;
+                const now = Date.now();
+                const startedMs = jst.started ? new Date(jst.started).getTime() : NaN;
+                const lastActMs = jst.last_activity ? new Date(jst.last_activity).getTime() : NaN;
+                const expireMs = conn.expireTime ? new Date(conn.expireTime).getTime() : NaN;
+
+                const upMs = Number.isFinite(startedMs) ? Math.max(0, now - startedMs) : null;
+                const idleMs = Number.isFinite(lastActMs) ? Math.max(0, now - lastActMs) : null;
+                const maxLifeHours = tier.label.includes('PRO') ? 24 : 12;
+                const idleReleaseMs = idleMs != null ? Math.max(0, 90 * 60000 - idleMs) : null;
+                const lifeReleaseMs = upMs != null ? Math.max(0, maxLifeHours * 3600000 - upMs) : null;
+                const idleWarn = idleMs != null && idleMs >= 20 * 60000 && !(jst.kernels > 0 && jst.connections > 0);
+                const kernels = Number(jst.kernels || 0);
+                const conns = Number(jst.connections || 0);
+
+                const memTotal = Number(res.memory?.totalBytes || 0);
+                const memFree = Number(res.memory?.freeBytes || 0);
+                const memUsed = memTotal > 0 ? Math.max(0, memTotal - memFree) : 0;
+                const memPct = memTotal > 0 ? Math.min(100, Math.round((memUsed / memTotal) * 100)) : null;
+
+                const gpu = Array.isArray(res.gpus) && res.gpus.length ? res.gpus[0] : null;
+                const vramTotal = Number(gpu?.memoryTotalBytes || 0);
+                const vramUsed = Number(gpu?.memoryUsedBytes || 0);
+                const vramPct = vramTotal > 0 ? Math.min(100, Math.round((vramUsed / vramTotal) * 100)) : null;
+                const gpuUtilRaw = typeof gpu?.gpuUtilization === 'number' ? gpu.gpuUtilization : null;
+                const gpuUtilPct = gpuUtilRaw != null ? Math.min(100, Math.round(gpuUtilRaw <= 1 && gpuUtilRaw > 0 ? gpuUtilRaw * 100 : gpuUtilRaw)) : null;
+
+                const disk = Array.isArray(res.disks) && res.disks.length ? res.disks[0]?.filesystem || res.disks[0] : null;
+                const diskTotal = Number(disk?.totalBytes || 0);
+                const diskUsed = Number(disk?.usedBytes || 0);
+                const diskPct = diskTotal > 0 ? Math.min(100, Math.round((diskUsed / diskTotal) * 100)) : null;
+
+                const meters = [];
+                if (memPct != null) {
+                  const diskTip = diskTotal > 0 ? \` | 磁盘: \${formatGiB(diskUsed, 1)} / \${formatGiB(diskTotal, 0)} GB (\${diskPct}%)\` : '';
+                  meters.push(\`
+                    <div class="cb-meter" data-tone="\${toneForPct(memPct)}" title="系统内存 (RAM): \${formatGiB(memUsed, 2)} / \${formatGiB(memTotal, 1)} GB (\${memPct}%)\${escapeHtml(diskTip)}">
+                      <div class="cb-meter-top">
+                        <span class="cb-muted" style="font-size:10px;">RAM</span>
+                        <span class="cb-meter-val">\${escapeHtml(formatGiB(memUsed, 1))}/\${escapeHtml(formatGiB(memTotal, 0))}G</span>
+                      </div>
+                      <div class="cb-meter-track"><div class="cb-meter-fill" style="width:\${memPct}%"></div></div>
+                    </div>
+                  \`);
+                }
+                if (gpu && vramPct != null) {
+                  const gpuName = gpu.name || accel;
+                  const utilLabel = gpuUtilPct != null ? \` · \${gpuUtilPct}%\` : '';
+                  const barPct = Math.max(vramPct, gpuUtilPct || 0);
+                  meters.push(\`
+                    <div class="cb-meter" data-tone="\${toneForPct(barPct)}" title="\${escapeHtml(gpuName)} 显存: \${formatGiB(vramUsed, 2)} / \${formatGiB(vramTotal, 1)} GB (\${vramPct}%) | 算力负载: \${gpuUtilPct ?? 0}%">
+                      <div class="cb-meter-top">
+                        <span class="cb-muted" style="font-size:10px;">GPU\${escapeHtml(utilLabel)}</span>
+                        <span class="cb-meter-val">\${escapeHtml(formatGiB(vramUsed, 1))}/\${escapeHtml(formatGiB(vramTotal, 1))}G</span>
+                      </div>
+                      <div class="cb-meter-track"><div class="cb-meter-fill" style="width:\${barPct}%"></div></div>
+                    </div>
+                  \`);
+                } else if (diskPct != null) {
+                  meters.push(\`
+                    <div class="cb-meter" data-tone="\${toneForPct(diskPct)}" title="磁盘占用: \${formatGiB(diskUsed, 2)} / \${formatGiB(diskTotal, 1)} GB (\${diskPct}%)">
+                      <div class="cb-meter-top">
+                        <span class="cb-muted" style="font-size:10px;">Disk</span>
+                        <span class="cb-meter-val">\${escapeHtml(formatGiB(diskUsed, 1))}/\${escapeHtml(formatGiB(diskTotal, 0))}G</span>
+                      </div>
+                      <div class="cb-meter-track"><div class="cb-meter-fill" style="width:\${diskPct}%"></div></div>
+                    </div>
+                  \`);
+                }
+
+                const rate = estimateSpecRate(accel, spec.shape);
+                const hoursRun = upMs != null ? upMs / 3600000 : null;
+                const usedCu = hoursRun != null ? hoursRun * rate.cuPerHour : null;
+                const usedUsd = hoursRun != null ? hoursRun * rate.usdPerHour : null;
+
+                const timeBadges = [];
+                if (upMs != null) {
+                  const startClock = formatClockTime(jst.started);
+                  const lifeTip = lifeReleaseMs != null ? \`，上限剩余约 \${formatDurationShort(lifeReleaseMs)} (最长 \${maxLifeHours}h)\` : '';
+                  timeBadges.push(\`<span title="启动于 \${escapeHtml(startClock)}\${escapeHtml(lifeTip)}">运行 \${escapeHtml(formatDurationShort(upMs))}</span>\`);
+                }
+                if (usedCu != null) {
+                  const cuStr = usedCu < 10 ? usedCu.toFixed(2) : usedCu.toFixed(1);
+                  const usdStr = usedUsd < 0.01 && usedUsd > 0 ? '<$0.01' : \`$\${usedUsd.toFixed(2)}\`;
+                  timeBadges.push(\`<span style="color:var(--foreground);font-weight:500;" title="参考消耗速率: ~\${rate.cuPerHour.toFixed(2)} CU/h ($\${rate.usdPerHour.toFixed(2)}/h)">~\${escapeHtml(cuStr)} CU (\${escapeHtml(usdStr)})</span>\`);
+                } else {
+                  timeBadges.push(\`<span title="参考消耗速率">~\${rate.cuPerHour.toFixed(2)} CU/h ($\${rate.usdPerHour.toFixed(2)}/h)</span>\`);
+                }
+                if (idleReleaseMs != null) {
+                  const actClock = formatClockTime(jst.last_activity);
+                  const idleStyle = idleWarn ? 'color:#fbbf24;font-weight:500;' : '';
+                  timeBadges.push(\`<span style="\${idleStyle}" title="最后活跃 \${escapeHtml(actClock)}（已空闲 \${escapeHtml(formatDurationShort(idleMs))}，约 90m 自动释放）">闲置 ~\${escapeHtml(formatDurationShort(idleReleaseMs))}</span>\`);
+                } else if (Number.isFinite(expireMs) && expireMs > now) {
+                  timeBadges.push(\`<span title="连接 Token 刷新时间 \${escapeHtml(formatClockTime(conn.expireTime))}">凭证 \${escapeHtml(formatDurationShort(expireMs - now))}</span>\`);
+                }
+                if (jst.started) {
+                  const kStyle = kernels > 0 ? 'color:#4ade80;' : '';
+                  timeBadges.push(\`<span style="\${kStyle}" title="Jupyter 活跃内核数: \${kernels}，连接数: \${conns}">内核 \${kernels}</span>\`);
+                }
+
+                return \`
+                  <div class="cb-surface">
+                    <div class="cb-row">
+                      <div class="cb-left" style="font-weight:600;" title="实例 ID: \${escapeHtml(shortId || rt.name || '-')} | 费率: ~\${rate.cuPerHour.toFixed(2)} CU/h">
+                        <span class="cb-dot online"></span>
+                        <span>\${escapeHtml(accel)}</span>
+                        <span class="cb-chip">\${escapeHtml(shape)}</span>
+                        \${region ? \`<span class="cb-chip" title="机房区域: \${escapeHtml(region.code)}">\${escapeHtml(region.label)}</span>\` : ''}
+                        <span class="cb-chip">\${rate.cuPerHour.toFixed(1)} CU/h</span>
+                      </div>
+                      <div style="display:flex;align-items:center;gap:4px;flex:none;">
+                        <button type="button" class="cb-btn cb-btn-sm" data-action="keepalive-now" title="立即执行保活心跳并重置闲置倒计时">续期</button>
+                        <button type="button" class="cb-btn cb-btn-sm cb-btn-danger" data-action="delete-rt" data-idx="\${idx}">释放</button>
+                      </div>
+                    </div>
+                    \${meters.length ? \`<div class="cb-meter-grid">\${meters.join('')}</div>\` : ''}
+                    \${timeBadges.length ? \`<div class="cb-rt-meta">\${timeBadges.join('<span>·</span>')}</div>\` : ''}
+                  </div>
+                \`;
+              }).join('');
+
+          const sortedSpecs = [...state.specs].sort((a, b) => {
+            if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
+            const aCpu = a.accelerator === 'NONE' ? 1 : 0;
+            const bCpu = b.accelerator === 'NONE' ? 1 : 0;
+            return aCpu - bCpu;
+          });
+
+          const optionsHtml = sortedSpecs.length
+            ? sortedSpecs.map(s => {
+                const k = specKey(s);
+                const rawAccel = String(s.accelerator || 'NONE').replace(/^ACCELERATOR_TYPE_/, '');
+                const accel = rawAccel === 'NONE' ? 'CPU' : rawAccel;
+                const rawShape = String(s.shape || 'STANDARD').replace(/^SHAPE_/, '');
+                const shape = rawShape === 'HIGHMEM' ? '高内存' : rawShape === 'STANDARD' ? '标准' : rawShape;
+                const rate = estimateSpecRate(accel, rawShape);
+                const priceTag = \`~\${rate.cuPerHour.toFixed(1)} CU/h ($\${rate.usdPerHour.toFixed(2)}/h)\`;
+                const disabled = !s.eligible ? 'disabled' : '';
+                const selected = k === state.selectedSpecKey ? 'selected' : '';
+                return \`<option value="\${escapeHtml(k)}" \${selected} \${disabled}>\${escapeHtml(accel)} (\${escapeHtml(shape)}) · \${escapeHtml(priceTag)}\${!s.eligible ? ' [无权限]' : ''}</option>\`;
+              }).join('')
+            : '<option value="">默认规格 (GPU / CPU)</option>';
+
+          const q = state.queue || {};
+          const lastLog = q.logs && q.logs.length ? q.logs[0] : null;
+          const logLevel = q.running ? 'warn' : lastLog?.level || (q.acquired_runtime ? 'success' : 'info');
+          const logSummary = q.running
+            ? (q.status_text || '排队中...')
+            : lastLog
+              ? \`[\${lastLog.time}] \${String(lastLog.message || '').replace(/SHAPE_STANDARD/g, '标准').replace(/SHAPE_HIGHMEM/g, '高内存')}\`
+              : (q.status_text || '');
+
+          const queueHtml = \`
+            <div class="cb-surface">
+              <select class="cb-select" data-field="spec-select" \${q.running ? 'disabled' : ''}>
+                \${optionsHtml}
+              </select>
+              <div class="cb-queue-ctrl">
+                <label class="cb-interval" title="排队轮询间隔（15~300 秒）">
+                  <span>间隔</span>
+                  <input data-field="interval-sec" type="number" min="15" max="300" value="\${escapeHtml(state.intervalSec)}" \${q.running ? 'disabled' : ''} />
+                  <span>秒</span>
+                </label>
+                \${q.running
+                  ? \`<button type="button" class="cb-btn cb-btn-danger cb-queue-cta" data-action="stop-queue">停止排队</button>\`
+                  : \`<button type="button" class="cb-btn cb-btn-primary cb-queue-cta" data-action="start-queue">开始抢算力</button>\`
+                }
+              </div>
+              \${(q.running || q.attempts > 0 || lastLog) ? \`
+                <div class="cb-log-strip" data-level="\${escapeHtml(logLevel)}" title="\${escapeHtml(lastLog?.message || q.status_text || '')}">
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">\${escapeHtml(logSummary)}</span>
+                  <span style="flex:none;">#\${escapeHtml(q.attempts || 0)}</span>
+                </div>
+              \` : ''}
+            </div>
+          \`;
+
+          mainHtml = rtHtml + queueHtml;
+        }
+
+        bodyHtml = \`<div class="cb-ov-body">\${heroRow}\${errHtml}\${mainHtml}</div>\`;
+      }
     }
 
     const nextHtml = \`
@@ -943,6 +1028,7 @@ function buildInjectedScript(origin) {
         accelerator: target.accelerator,
         shape: target.shape,
         interval: state.intervalSec,
+        selected_spec_key: selKey,
       })
         .then((res) => {
           if (res.ok === false) throw new Error(res.error || '启动排队失败');
@@ -965,9 +1051,70 @@ function buildInjectedScript(origin) {
     if (field === 'spec-select') {
       state.selectedSpecKey = el.value;
       try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+      callHost('ui.prefs', { selected_spec_key: state.selectedSpecKey }).catch(() => {});
     } else if (field === 'interval-sec') {
       state.intervalSec = Math.max(15, Math.min(300, Number(el.value || 30)));
+      callHost('ui.prefs', { interval_sec: state.intervalSec }).catch(() => {});
     }
+  }
+
+  function applySync(snap) {
+    if (!snap || typeof snap !== 'object') return;
+    if (typeof snap.authenticated === 'boolean') state.authenticated = snap.authenticated;
+    if (typeof snap.has_balance_scope === 'boolean') state.hasBalanceScope = snap.has_balance_scope;
+    if (typeof snap.has_client_id === 'boolean') state.hasClientId = snap.has_client_id;
+    if (typeof snap.client_id_preview === 'string') state.clientIdPreview = snap.client_id_preview;
+    if (typeof snap.quota_project_id === 'string') state.quotaProjectId = snap.quota_project_id;
+    if (typeof snap.login_state === 'string') state.loginState = snap.login_state;
+    if (typeof snap.auth_url === 'string') state.authUrl = snap.auth_url;
+    if (typeof snap.keep_alive_enabled === 'boolean') state.keepAliveEnabled = snap.keep_alive_enabled;
+    if (snap.ui_prefs) {
+      if (typeof snap.ui_prefs.selected_spec_key === 'string' && snap.ui_prefs.selected_spec_key) {
+        state.selectedSpecKey = snap.ui_prefs.selected_spec_key;
+        try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+      }
+      if (Number.isFinite(Number(snap.ui_prefs.interval_sec))) {
+        state.intervalSec = Math.max(15, Math.min(300, Number(snap.ui_prefs.interval_sec)));
+      }
+    }
+    if (snap.overview && state.authenticated) {
+      const ov = snap.overview;
+      state.subscription = ov.subscription || {};
+      state.ccuInfo = ov.ccu_info || null;
+      state.runtimes = ov.runtimes || [];
+      state.specs = ov.specs || [];
+      state.needsReauth = Boolean(ov.needs_reauth);
+      state.permPending = Boolean(ov.perm_pending);
+      const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
+      if (!state.selectedSpecKey || !sorted.some(s => specKey(s) === state.selectedSpecKey && s.eligible)) {
+        const firstOk = sorted.find(s => s.eligible);
+        if (firstOk) state.selectedSpecKey = specKey(firstOk);
+      }
+      state.error = ov.errors && ov.errors.length ? ov.errors.join(' | ') : '';
+    } else if (!state.authenticated) {
+      state.ccuInfo = null;
+      state.runtimes = [];
+      state.needsReauth = false;
+      state.permPending = false;
+      if (snap.login_error) state.error = snap.login_error;
+    }
+    if (snap.queue) {
+      const prevRunning = state.wasQueueRunning;
+      state.queue = snap.queue;
+      if (snap.queue.running) {
+        state.wasQueueRunning = true;
+      } else {
+        if (prevRunning && snap.queue.acquired_runtime && snap.queue.target) {
+          state.wasQueueRunning = false;
+          playBeep();
+          const label = snap.queue.target.accelerator === 'NONE' ? 'CPU' : snap.queue.target.accelerator;
+          showToast(\`已抢到 \${label}!\`);
+        } else {
+          state.wasQueueRunning = false;
+        }
+      }
+    }
+    render();
   }
 
   function ensureMounted() {
@@ -1014,6 +1161,7 @@ function buildInjectedScript(origin) {
     version: ${JSON.stringify(version)},
     active: true,
     refresh: () => syncAll({ refreshOverview: true, manual: true }),
+    applySync,
     dispose() {
       this.active = false;
       observer.disconnect();
@@ -1189,6 +1337,14 @@ export function startNativeOverviewIntegration(handlers) {
     portFound: fs.existsSync(portFile),
     attachedCount: clients.size,
   });
+
+  stop.broadcastSync = (snapshot) => {
+    if (stopped || clients.size === 0) return;
+    const expr = `globalThis.__colabOverviewPanel?.applySync?.(${JSON.stringify(snapshot)})`;
+    for (const client of clients.values()) {
+      client.send('Runtime.evaluate', { expression: expr }).catch(() => {});
+    }
+  };
 
   return stop;
 }

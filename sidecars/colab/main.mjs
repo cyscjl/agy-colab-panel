@@ -74,11 +74,14 @@ function parseClientSecretJson(rawObj) {
 
 function loadConfig() {
   const saved = readJsonSafe(CONFIG_PATH, {}) || {};
+  const intervalRaw = Number(saved.interval_sec);
   const cfg = {
     client_id: saved.client_id || '',
     client_secret: saved.client_secret || '',
     quota_project_id: saved.quota_project_id || '',
     keep_alive_enabled: saved.keep_alive_enabled !== undefined ? Boolean(saved.keep_alive_enabled) : true,
+    selected_spec_key: typeof saved.selected_spec_key === 'string' ? saved.selected_spec_key : '',
+    interval_sec: Number.isFinite(intervalRaw) && intervalRaw >= 15 && intervalRaw <= 300 ? intervalRaw : 30,
   };
 
   if (!cfg.client_id) {
@@ -105,6 +108,7 @@ function loadConfig() {
 
 function saveConfig(partial) {
   const current = loadConfig();
+  const nextIntervalRaw = partial.interval_sec !== undefined ? Number(partial.interval_sec) : current.interval_sec;
   const next = {
     client_id: partial.client_id !== undefined ? String(partial.client_id).trim() : current.client_id,
     client_secret: partial.client_secret !== undefined ? String(partial.client_secret).trim() : current.client_secret,
@@ -112,11 +116,16 @@ function saveConfig(partial) {
       partial.quota_project_id !== undefined ? String(partial.quota_project_id).trim() : current.quota_project_id,
     keep_alive_enabled:
       partial.keep_alive_enabled !== undefined ? Boolean(partial.keep_alive_enabled) : current.keep_alive_enabled,
+    selected_spec_key:
+      partial.selected_spec_key !== undefined ? String(partial.selected_spec_key || '') : current.selected_spec_key,
+    interval_sec:
+      Number.isFinite(nextIntervalRaw) ? Math.max(15, Math.min(300, Math.round(nextIntervalRaw))) : current.interval_sec,
   };
   writeJsonSafe(CONFIG_PATH, next);
   if (current.client_id && next.client_id && current.client_id !== next.client_id) {
     clearToken();
     lastCcuInfo = null;
+    lastOverviewSnapshot = null;
     lastPermOrAuthError = false;
   } else if (current.quota_project_id !== next.quota_project_id) {
     lastPermOrAuthError = true;
@@ -286,6 +295,8 @@ async function startOAuthFlow() {
             '<p style="color:#8b8b94">现在可以关闭此标签页，返回 Antigravity 插件面板。</p></body>'
         );
         stopPendingOAuthServer();
+        notifyStateChanged();
+        getOverviewPayload({ manual: true }).catch(() => {});
       } catch (e) {
         authState.status = 'error';
         authState.error = String(e.message || e);
@@ -294,6 +305,7 @@ async function startOAuthFlow() {
           `<body style="background:#000;color:#f87171;font-family:sans-serif;padding:32px">授权失败: ${authState.error}</body>`
         );
         stopPendingOAuthServer();
+        notifyStateChanged();
       }
     });
 
@@ -480,7 +492,15 @@ function formatShapeShort(shape) {
 // 缓存每台实例的 Jupyter 状态与硬件资源，防止偶发网络抖动导致指标消失
 const runtimeMetricsCache = new Map();
 let lastCcuInfo = null;
-let keepAliveEnabled = loadConfig().keep_alive_enabled;
+let lastOverviewSnapshot = null;
+let syncVersion = 1;
+let syncBroadcastTimer = null;
+const initialConfig = loadConfig();
+let keepAliveEnabled = initialConfig.keep_alive_enabled;
+let uiPrefs = {
+  selected_spec_key: initialConfig.selected_spec_key || '',
+  interval_sec: initialConfig.interval_sec || 30,
+};
 const KEEPALIVE_INTERVAL_MS = 4 * 60_000;
 const keepAliveStats = {
   interval_ms: KEEPALIVE_INTERVAL_MS,
@@ -790,6 +810,7 @@ function pushLog(message, level = 'info') {
   queueState.logs.unshift({ time, level, message });
   if (queueState.logs.length > 40) queueState.logs.length = 40;
   logSidecar(level, 'queue', message);
+  notifyStateChanged();
 }
 
 function normalizeAcceleratorInput(raw) {
@@ -836,15 +857,26 @@ function startBackgroundKeepAliveLoop() {
       const rtRes = await colabRequest('GET', '/v1beta/runtimes');
       const runtimes = rtRes.runtimes || [];
       keepAliveStats.active_runtimes = runtimes.length;
+      let enriched = [];
       if (runtimes.length > 0) {
         logSidecar('info', 'keepalive', `background tick (${reason}) checking ${runtimes.length} runtime(s)`);
-        await enrichRuntimesWithStatus(runtimes, { triggerKeepAlive: true });
+        enriched = await enrichRuntimesWithStatus(runtimes, { triggerKeepAlive: true });
+      }
+      if (lastOverviewSnapshot) {
+        lastOverviewSnapshot = {
+          ...lastOverviewSnapshot,
+          runtimes: enriched,
+          keep_alive_enabled: keepAliveEnabled,
+          keep_alive_stats: keepAliveStats,
+        };
       }
       keepAliveStats.last_ok_at = new Date().toISOString();
       keepAliveStats.last_error = '';
+      notifyStateChanged();
     } catch (err) {
       keepAliveStats.last_error = err?.message || String(err);
       logSidecar('warn', 'keepalive', `background tick (${reason}) error: ${keepAliveStats.last_error}`);
+      notifyStateChanged();
     } finally {
       running = false;
     }
@@ -880,6 +912,76 @@ async function waitOperation(opName, runId, timeoutMs = 180_000) {
   throw new Error('等待机房分配超时');
 }
 
+function buildOptimisticRuntime(acquired, fallbackSpec) {
+  const raw = acquired && typeof acquired === 'object' ? acquired.runtime || acquired : {};
+  const rawSpec = raw.runtimeSpec && typeof raw.runtimeSpec === 'object' ? raw.runtimeSpec : {};
+  const name =
+    typeof raw.name === 'string' && raw.name.trim()
+      ? raw.name.trim()
+      : `runtimes/initializing-${Date.now()}`;
+  return {
+    ...raw,
+    name,
+    runtimeSpec: {
+      variant: rawSpec.variant || fallbackSpec?.variant || 'DEFAULT',
+      accelerator: rawSpec.accelerator || fallbackSpec?.accelerator || 'NONE',
+      shape: rawSpec.shape || fallbackSpec?.shape || 'STANDARD',
+    },
+    connectionInfo: raw.connectionInfo && typeof raw.connectionInfo === 'object' ? raw.connectionInfo : {},
+    keepAliveEnabled,
+  };
+}
+
+function upsertOptimisticRuntime(rt) {
+  if (!rt?.name) return;
+  if (!lastOverviewSnapshot) {
+    lastOverviewSnapshot = {
+      ok: true,
+      subscription: {},
+      ccu_info: lastCcuInfo,
+      runtimes: [rt],
+      specs: [],
+      errors: [],
+      needs_reauth: false,
+      perm_pending: false,
+      fetched_at: new Date().toISOString(),
+      keep_alive_enabled: keepAliveEnabled,
+      keep_alive_stats: keepAliveStats,
+      ui_prefs: uiPrefs,
+    };
+    return;
+  }
+  const existing = Array.isArray(lastOverviewSnapshot.runtimes) ? lastOverviewSnapshot.runtimes : [];
+  const filtered = existing.filter((item) => item?.name !== rt.name && !String(item?.name || '').startsWith('runtimes/initializing-'));
+  lastOverviewSnapshot = {
+    ...lastOverviewSnapshot,
+    runtimes: [rt, ...filtered],
+  };
+}
+
+async function refreshAfterAcquire(optimisticRt) {
+  const delays = [0, 3500, 6000];
+  for (let i = 0; i < delays.length; i++) {
+    if (delays[i] > 0) await sleep(delays[i]);
+    try {
+      const ov = await getOverviewPayload({ manual: false });
+      const list = Array.isArray(ov?.runtimes) ? ov.runtimes : [];
+      const matched =
+        list.find((r) => r?.name === optimisticRt.name) ||
+        (list.length > 0 && String(optimisticRt.name).startsWith('runtimes/initializing-') ? list[0] : null);
+      if (!matched && i < delays.length - 1) {
+        // Google 列表接口偶发 1~2s 最终一致性延迟，先保底保留乐观实例并稍后重试
+        upsertOptimisticRuntime(optimisticRt);
+        notifyStateChanged();
+        continue;
+      }
+      if (matched && (matched.resources || matched.jupyterStatus)) {
+        return;
+      }
+    } catch {}
+  }
+}
+
 async function runSniperLoop(spec, baseInterval, runId) {
   let currentInterval = baseInterval;
   const accelLabel = spec.accelerator === 'NONE' ? 'CPU' : spec.accelerator;
@@ -890,6 +992,7 @@ async function runSniperLoop(spec, baseInterval, runId) {
     queueState.attempts += 1;
     const attempt = queueState.attempts;
     queueState.status_text = `第 ${attempt} 次尝试分配...`;
+    notifyStateChanged();
 
     try {
       let op = await colabRequest('POST', '/v1beta/runtimes', {
@@ -902,6 +1005,7 @@ async function runSniperLoop(spec, baseInterval, runId) {
 
       if (op.name && !op.done) {
         queueState.status_text = `第 ${attempt} 次：正在等待机房分配...`;
+        notifyStateChanged();
         op = await waitOperation(op.name, runId);
         if (op.cancelled) return;
       }
@@ -912,10 +1016,14 @@ async function runSniperLoop(spec, baseInterval, runId) {
         pushLog(`第 ${attempt} 次未抢到：${msg}`, 'warn');
         currentInterval = baseInterval;
       } else {
-        queueState.acquired_runtime = op.response || op;
+        const acquired = op.response || op;
+        const optimisticRt = buildOptimisticRuntime(acquired, spec);
+        queueState.acquired_runtime = acquired;
         queueState.running = false;
         queueState.status_text = '已成功抢到算力';
+        upsertOptimisticRuntime(optimisticRt);
         pushLog(`第 ${attempt} 次成功分配：${accelLabel} (${shapeLabel})`, 'success');
+        refreshAfterAcquire(optimisticRt).catch(() => {});
         return;
       }
     } catch (err) {
@@ -939,12 +1047,51 @@ async function runSniperLoop(spec, baseInterval, runId) {
     for (let s = currentInterval; s > 0; s--) {
       if (!queueState.running || queueState.runId !== runId) return;
       queueState.status_text = `等待下一次重试 (${s}s)`;
+      notifyStateChanged();
       await sleep(1000);
     }
   }
 }
 
-// ==================== 共享状态与业务处理器 ====================
+// ==================== 共享状态、实时广播与业务处理器 ====================
+
+function buildSyncSnapshot() {
+  const cfg = loadConfig();
+  const tokenObj = loadToken();
+  const hasUsableToken = Boolean(
+    tokenObj?.access_token &&
+      (tokenObj.refresh_token || (tokenObj.expiry_date && Date.now() < tokenObj.expiry_date))
+  );
+  return {
+    ok: true,
+    version: syncVersion,
+    authenticated: hasUsableToken,
+    has_balance_scope: String(tokenObj?.scope || '').includes('userinfo.email'),
+    has_client_id: Boolean(cfg.client_id),
+    client_id_preview: cfg.client_id ? `${cfg.client_id.slice(0, 14)}...` : '',
+    quota_project_id: cfg.quota_project_id,
+    login_state: authState.status,
+    login_error: authState.error,
+    auth_url: authState.status === 'pending' ? authState.authUrl : '',
+    keep_alive_enabled: keepAliveEnabled,
+    keep_alive_stats: keepAliveStats,
+    overview: lastOverviewSnapshot,
+    queue: queueState,
+    ui_prefs: uiPrefs,
+  };
+}
+
+function notifyStateChanged() {
+  syncVersion += 1;
+  if (syncBroadcastTimer) return;
+  syncBroadcastTimer = setTimeout(() => {
+    syncBroadcastTimer = null;
+    try {
+      stopNativeOverview?.broadcastSync?.(buildSyncSnapshot());
+    } catch {}
+  }, 60);
+  syncBroadcastTimer.unref?.();
+}
 
 async function getStatusPayload() {
   const cfg = loadConfig();
@@ -960,6 +1107,10 @@ async function getStatusPayload() {
     login_state: authState.status,
     login_error: authState.error,
     auth_url: authState.status === 'pending' ? authState.authUrl : '',
+    keep_alive_enabled: keepAliveEnabled,
+    keep_alive_stats: keepAliveStats,
+    ui_prefs: uiPrefs,
+    sync_version: syncVersion,
   };
 }
 
@@ -1017,7 +1168,7 @@ async function getOverviewPayload({ manual = false } = {}) {
     ];
   }
 
-  return {
+  const payload = {
     ok: true,
     subscription,
     ccu_info: ccuInfo,
@@ -1029,12 +1180,40 @@ async function getOverviewPayload({ manual = false } = {}) {
     fetched_at: new Date().toISOString(),
     keep_alive_enabled: keepAliveEnabled,
     keep_alive_stats: keepAliveStats,
+    ui_prefs: uiPrefs,
   };
+  lastOverviewSnapshot = payload;
+  notifyStateChanged();
+  return { ...payload, sync_version: syncVersion };
 }
 
 // ==================== 共享业务处理器（原生窗口 + 概览嵌入共用） ====================
 
 const apiHandlers = {
+  async sync(data = {}) {
+    const since = Number(data?.since);
+    if (Number.isInteger(since) && since === syncVersion) {
+      return { ok: true, unchanged: true, version: syncVersion };
+    }
+    return buildSyncSnapshot();
+  },
+  async 'ui.prefs'(data = {}) {
+    const patch = {};
+    if (typeof data.selected_spec_key === 'string') {
+      uiPrefs.selected_spec_key = data.selected_spec_key;
+      patch.selected_spec_key = uiPrefs.selected_spec_key;
+    }
+    if (data.interval_sec !== undefined) {
+      const iv = Math.max(15, Math.min(300, Math.round(Number(data.interval_sec) || 30)));
+      uiPrefs.interval_sec = iv;
+      patch.interval_sec = iv;
+    }
+    if (Object.keys(patch).length > 0) {
+      saveConfig(patch);
+      notifyStateChanged();
+    }
+    return { ok: true, ui_prefs: uiPrefs, sync_version: syncVersion };
+  },
   async status() {
     return await getStatusPayload();
   },
@@ -1061,6 +1240,7 @@ const apiHandlers = {
         client_secret: parsed.client_secret,
         quota_project_id: data.quota_project_id || parsed.quota_project_id,
       });
+      notifyStateChanged();
       return { ok: true, quota_project_id: next.quota_project_id, has_client_id: true };
     }
     const next = saveConfig({
@@ -1068,11 +1248,13 @@ const apiHandlers = {
       client_secret: data.client_secret || undefined,
       quota_project_id: data.quota_project_id !== undefined ? data.quota_project_id : undefined,
     });
+    notifyStateChanged();
     return { ok: true, quota_project_id: next.quota_project_id, has_client_id: Boolean(next.client_id) };
   },
   async 'auth.login'() {
     try {
       const { authUrl } = await startOAuthFlow();
+      notifyStateChanged();
       return { ok: true, status: 'pending', auth_url: authUrl };
     } catch (err) {
       return { ok: false, error: err.message || String(err) };
@@ -1083,8 +1265,10 @@ const apiHandlers = {
     queueState.runId += 1;
     stopPendingOAuthServer();
     lastCcuInfo = null;
+    lastOverviewSnapshot = null;
     lastPermOrAuthError = false;
     clearToken();
+    notifyStateChanged();
     return { ok: true };
   },
   async overview(data = {}) {
@@ -1104,7 +1288,16 @@ const apiHandlers = {
       const rtRes = await colabRequest('GET', '/v1beta/runtimes').catch(() => ({ runtimes: [] }));
       const shouldPing = data.trigger === true || (data.trigger !== false && keepAliveEnabled);
       const runtimes = await enrichRuntimesWithStatus(rtRes.runtimes || [], { triggerKeepAlive: shouldPing });
-      return { ok: true, keep_alive_enabled: keepAliveEnabled, keep_alive_stats: keepAliveStats, runtimes };
+      if (lastOverviewSnapshot) {
+        lastOverviewSnapshot = {
+          ...lastOverviewSnapshot,
+          runtimes,
+          keep_alive_enabled: keepAliveEnabled,
+          keep_alive_stats: keepAliveStats,
+        };
+      }
+      notifyStateChanged();
+      return { ok: true, keep_alive_enabled: keepAliveEnabled, keep_alive_stats: keepAliveStats, runtimes, sync_version: syncVersion };
     } catch (err) {
       return { ok: false, error: err.message || String(err) };
     }
@@ -1116,7 +1309,14 @@ const apiHandlers = {
       const name = raw.startsWith('runtimes/') ? raw : `runtimes/${raw}`;
       await colabRequest('DELETE', `/v1beta/${name}`);
       logSidecar('info', 'runtime', `deleted runtime ${name}`);
-      return { ok: true, deleted: name };
+      if (lastOverviewSnapshot && Array.isArray(lastOverviewSnapshot.runtimes)) {
+        lastOverviewSnapshot = {
+          ...lastOverviewSnapshot,
+          runtimes: lastOverviewSnapshot.runtimes.filter((rt) => rt?.name !== name),
+        };
+      }
+      notifyStateChanged();
+      return { ok: true, deleted: name, sync_version: syncVersion };
     } catch (err) {
       return { ok: false, error: err.message || String(err) };
     }
@@ -1131,6 +1331,11 @@ const apiHandlers = {
       accelerator,
       shape: normalizeShapeInput(data.shape),
     };
+    uiPrefs.interval_sec = interval;
+    if (data.selected_spec_key && typeof data.selected_spec_key === 'string') {
+      uiPrefs.selected_spec_key = data.selected_spec_key;
+    }
+    saveConfig({ selected_spec_key: uiPrefs.selected_spec_key, interval_sec: uiPrefs.interval_sec });
     queueState.runId += 1;
     const runId = queueState.runId;
     queueState.running = true;
@@ -1140,11 +1345,13 @@ const apiHandlers = {
     queueState.last_error = '';
     queueState.acquired_runtime = null;
     queueState.status_text = '准备排队...';
+    notifyStateChanged();
     runSniperLoop(spec, interval, runId).catch((e) => {
       pushLog(`队列异常退出：${e.message}`, 'error');
       queueState.running = false;
+      notifyStateChanged();
     });
-    return { ok: true, queue: queueState };
+    return { ok: true, queue: queueState, sync_version: syncVersion };
   },
   async 'queue.stop'() {
     if (queueState.running) {
@@ -1153,7 +1360,8 @@ const apiHandlers = {
       queueState.status_text = '已手动停止';
       pushLog('已手动停止排队。', 'info');
     }
-    return { ok: true, queue: queueState };
+    notifyStateChanged();
+    return { ok: true, queue: queueState, sync_version: syncVersion };
   },
   async 'queue.status'() {
     return { ok: true, queue: queueState };
@@ -1393,6 +1601,8 @@ app.api('/api/overview-embed/toggle', async (data = {}) => {
   return await overviewToggleInFlight;
 });
 
+app.api('/api/sync', async (data = {}) => await apiHandlers.sync(data));
+app.api('/api/ui/prefs', async (data = {}) => await apiHandlers['ui.prefs'](data));
 app.api('/api/status', async () => await apiHandlers.status());
 app.api('/api/config/save', async (data = {}) => await apiHandlers['config.save'](data));
 app.api('/api/auth/login', async () => await apiHandlers['auth.login']());

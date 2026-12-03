@@ -1228,6 +1228,7 @@
         overviewEmbedBusy: false,
         overviewEmbedMessage: '',
         mcpBridge: null,
+        syncVersion: 0,
       };
 
       el.intervalInput.value = String(state.intervalSec);
@@ -1789,6 +1790,9 @@
         const q = state.queue || {};
         el.specSelect.disabled = Boolean(q.running);
         el.intervalInput.disabled = Boolean(q.running);
+        if (document.activeElement !== el.intervalInput && String(el.intervalInput.value) !== String(state.intervalSec)) {
+          el.intervalInput.value = String(state.intervalSec);
+        }
         if (q.running) {
           el.queueActionBtn.textContent = '停止排队';
           el.queueActionBtn.className = 'btn btn-danger queue-cta';
@@ -1942,6 +1946,88 @@
         } catch {}
       }
 
+      function applySyncSnapshot(snap) {
+        if (!snap || typeof snap !== 'object') return;
+        if (Number.isInteger(snap.version)) state.syncVersion = snap.version;
+        state.connected = true;
+        state.failCount = 0;
+
+        if (typeof snap.authenticated === 'boolean') state.authenticated = snap.authenticated;
+        if (typeof snap.has_balance_scope === 'boolean') state.hasBalanceScope = snap.has_balance_scope;
+        if (typeof snap.has_client_id === 'boolean') state.hasClientId = snap.has_client_id;
+        if (typeof snap.client_id_preview === 'string') state.clientIdPreview = snap.client_id_preview;
+        if (typeof snap.quota_project_id === 'string') state.quotaProjectId = snap.quota_project_id;
+        if (typeof snap.login_state === 'string') state.loginState = snap.login_state;
+        if (typeof snap.auth_url === 'string') state.authUrl = snap.auth_url;
+        if (typeof snap.keep_alive_enabled === 'boolean') state.keepAliveEnabled = snap.keep_alive_enabled;
+        if (snap.keep_alive_stats) state.keepAliveStats = snap.keep_alive_stats;
+
+        if (snap.ui_prefs) {
+          if (typeof snap.ui_prefs.selected_spec_key === 'string' && snap.ui_prefs.selected_spec_key) {
+            state.selectedSpecKey = snap.ui_prefs.selected_spec_key;
+            try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+          }
+          if (Number.isFinite(Number(snap.ui_prefs.interval_sec))) {
+            state.intervalSec = Math.max(15, Math.min(300, Number(snap.ui_prefs.interval_sec)));
+            try { localStorage.setItem(STORAGE_INTERVAL_KEY, String(state.intervalSec)); } catch {}
+          }
+        }
+
+        if (snap.overview && state.authenticated) {
+          const ov = snap.overview;
+          state.subscription = ov.subscription || {};
+          state.ccuInfo = ov.ccu_info || null;
+          state.runtimes = ov.runtimes || [];
+          state.specs = ov.specs || [];
+          state.needsReauth = Boolean(ov.needs_reauth);
+          state.permPending = Boolean(ov.perm_pending);
+          const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
+          if (!state.selectedSpecKey || !sorted.some((s) => specKey(s) === state.selectedSpecKey && s.eligible)) {
+            const firstOk = sorted.find((s) => s.eligible);
+            if (firstOk) state.selectedSpecKey = specKey(firstOk);
+          }
+          state.error = ov.errors && ov.errors.length ? ov.errors.join(' | ') : '';
+        } else if (!state.authenticated) {
+          state.ccuInfo = null;
+          state.runtimes = [];
+          state.needsReauth = false;
+          state.permPending = false;
+          if (snap.login_error) state.error = snap.login_error;
+        }
+
+        if (snap.queue) {
+          const prevRunning = state.wasQueueRunning;
+          state.queue = snap.queue;
+          if (snap.queue.running) {
+            state.wasQueueRunning = true;
+          } else if (prevRunning && snap.queue.acquired_runtime && snap.queue.target) {
+            state.wasQueueRunning = false;
+            playBeep();
+            const label = snap.queue.target.accelerator === 'NONE' ? 'CPU' : snap.queue.target.accelerator;
+            showToast(`已抢到 ${label}!`);
+          } else {
+            state.wasQueueRunning = false;
+          }
+        }
+        renderAll();
+      }
+
+      let syncPulseInFlight = false;
+      async function syncPulse() {
+        if (syncPulseInFlight || state.loading || document.visibilityState === 'hidden') return;
+        syncPulseInFlight = true;
+        try {
+          const res = await callApi('/api/sync', { since: state.syncVersion });
+          if (res && res.ok && !res.unchanged) {
+            applySyncSnapshot(res);
+          }
+        } catch {
+          // 忽略偶发脉冲异常，由主轮询处理断连提示
+        } finally {
+          syncPulseInFlight = false;
+        }
+      }
+
       async function syncAll({ refreshOverview = true, silent = false, manual = false } = {}) {
         if (!silent && refreshOverview) {
           state.loading = true;
@@ -1960,6 +2046,19 @@
           state.quotaProjectId = st.quota_project_id || '';
           state.loginState = st.login_state || 'idle';
           state.authUrl = st.auth_url || '';
+          if (Number.isInteger(st.sync_version)) state.syncVersion = st.sync_version;
+          if (typeof st.keep_alive_enabled === 'boolean') state.keepAliveEnabled = st.keep_alive_enabled;
+          if (st.keep_alive_stats) state.keepAliveStats = st.keep_alive_stats;
+          if (st.ui_prefs) {
+            if (typeof st.ui_prefs.selected_spec_key === 'string' && st.ui_prefs.selected_spec_key) {
+              state.selectedSpecKey = st.ui_prefs.selected_spec_key;
+              try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+            }
+            if (Number.isFinite(Number(st.ui_prefs.interval_sec))) {
+              state.intervalSec = Math.max(15, Math.min(300, Number(st.ui_prefs.interval_sec)));
+              try { localStorage.setItem(STORAGE_INTERVAL_KEY, String(state.intervalSec)); } catch {}
+            }
+          }
           if (st.login_error) state.error = st.login_error;
 
           const justFinishedAuth = prevLoginState === 'pending' && state.loginState === 'idle';
@@ -1980,6 +2079,7 @@
                 state.permPending = Boolean(ov.perm_pending);
                 if (typeof ov.keep_alive_enabled === 'boolean') state.keepAliveEnabled = ov.keep_alive_enabled;
                 if (ov.keep_alive_stats) state.keepAliveStats = ov.keep_alive_stats;
+                if (Number.isInteger(ov.sync_version)) state.syncVersion = ov.sync_version;
 
                 const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
                 if (!state.selectedSpecKey || !sorted.some((s) => specKey(s) === state.selectedSpecKey && s.eligible)) {
@@ -2042,7 +2142,7 @@
               playBeep();
               const label = q.target.accelerator === 'NONE' ? 'CPU' : q.target.accelerator;
               showToast(`已抢到 ${label}!`);
-              void syncAll({ refreshOverview: true, silent: true });
+              void syncPulse();
             } else {
               state.wasQueueRunning = false;
             }
@@ -2313,6 +2413,7 @@
       el.specSelect.addEventListener('change', () => {
         state.selectedSpecKey = el.specSelect.value;
         try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+        callApi('/api/ui/prefs', { selected_spec_key: state.selectedSpecKey }).catch(() => {});
       });
 
       el.intervalInput.addEventListener('change', () => {
@@ -2320,6 +2421,7 @@
         state.intervalSec = val;
         el.intervalInput.value = String(val);
         try { localStorage.setItem(STORAGE_INTERVAL_KEY, String(val)); } catch {}
+        callApi('/api/ui/prefs', { interval_sec: val }).catch(() => {});
       });
 
       el.queueActionBtn.addEventListener('click', async () => {
@@ -2346,6 +2448,7 @@
             accelerator: target.accelerator,
             shape: target.shape,
             interval: intervalVal,
+            selected_spec_key: selKey,
           });
           if (res.ok === false) throw new Error(res.error || '启动排队失败');
           state.wasQueueRunning = true;
@@ -2368,6 +2471,7 @@
 
       function onWindowFocus() {
         if (document.visibilityState === 'hidden') return;
+        void syncPulse();
         if (state.authenticated && state.error && state.loginState !== 'pending' && Date.now() - lastFocusSyncAt > 4000) {
           lastFocusSyncAt = Date.now();
           state.permRetryCount = 0;
@@ -2376,6 +2480,10 @@
       }
       window.addEventListener('focus', onWindowFocus);
       document.addEventListener('visibilitychange', onWindowFocus);
+
+      setInterval(() => {
+        void syncPulse();
+      }, 2000);
 
       setInterval(() => {
         if (state.authenticated && state.loginState !== 'pending') {
