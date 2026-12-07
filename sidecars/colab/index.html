@@ -413,6 +413,117 @@
       color: var(--ag-amber-text);
     }
 
+    /* 多账号切换栏与管理列表 */
+    .account-switcher {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding: 8px 12px;
+      border-bottom: 1px solid color-mix(in srgb, var(--ag-border) 75%, transparent);
+    }
+    .account-pill {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px solid var(--ag-border);
+      background: var(--ag-surface-strong);
+      color: var(--ag-muted);
+      font: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+    }
+    .account-pill:hover {
+      background: var(--ag-surface-hover);
+      color: var(--ag-fg);
+    }
+    .account-pill.active {
+      border-color: color-mix(in srgb, var(--ag-primary) 55%, transparent);
+      background: color-mix(in srgb, var(--ag-primary) 16%, transparent);
+      color: var(--ag-fg);
+      font-weight: 600;
+    }
+    .account-pill .pill-cu {
+      font-variant-numeric: tabular-nums;
+      opacity: 0.9;
+    }
+    .account-pill .pill-rt {
+      font-size: 10px;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: var(--ag-green-soft);
+      color: var(--ag-green-text);
+    }
+    .account-add-btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 24px;
+      padding: 0 8px;
+      border-radius: 999px;
+      border: 1px dashed var(--ag-border);
+      background: transparent;
+      color: var(--ag-muted);
+      font: inherit;
+      font-size: 11px;
+      cursor: pointer;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    }
+    .account-add-btn:hover {
+      background: var(--ag-surface-hover);
+      color: var(--ag-fg);
+      border-color: var(--ag-primary);
+    }
+    .account-sub-email {
+      font-size: 11px;
+      color: var(--ag-muted);
+      font-weight: 400;
+      margin-left: 6px;
+    }
+    .account-manage-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .account-manage-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--ag-border);
+      background: var(--ag-surface);
+    }
+    .account-manage-meta {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      gap: 1px;
+    }
+    .account-manage-title {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ag-fg);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .account-manage-sub {
+      font-size: 10.5px;
+      color: var(--ag-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
     .toggle-track {
       position: relative;
       width: 30px;
@@ -1010,9 +1121,17 @@
 
     <!-- 核心 Hero 余额与开关面板 -->
     <section class="surface" id="heroCard">
+      <div class="account-switcher" id="accountSwitcher" hidden></div>
+      <div class="row" id="authPendingBar" hidden style="padding:6px 12px;border-bottom:1px solid color-mix(in srgb, var(--ag-border) 75%, transparent);font-size:11px;">
+        <span class="muted">正在等待新账号浏览器授权...</span>
+        <button type="button" class="btn btn-sm" id="copyPendingAuthUrlBtn">复制授权链接</button>
+      </div>
       <div class="hero-main" id="heroAuthBody" hidden>
         <div class="hero-top">
-          <span class="eyebrow">可用计算单元</span>
+          <div>
+            <span class="eyebrow">可用计算单元</span>
+            <span class="account-sub-email" id="activeAccountEmail"></span>
+          </div>
           <span class="tier-badge" id="tierBadge">PRO</span>
         </div>
         <div class="hero-metric-row">
@@ -1115,7 +1234,7 @@
       <ul class="guide-list">
         <li><strong>独立后台保活</strong>：Sidecar 每 4 分钟巡检并向空闲内核发静默 WebSocket 心跳（重置约 90m 闲置释放倒计时），忙碌内核仅发状态探针不干扰训练；关闭本窗口或概览后仍持续生效。</li>
         <li><strong>Token 自动续期</strong>：Google 签发的 OAuth 令牌与实例代理凭证均约 60m 失效，<strong>本插件后台进程</strong>会自动用 <code>refresh_token</code> 换新令牌并在巡检时拉取新代理凭证，避免 1 小时后因凭证过期导致监控、保活和抢算力中断；凭证轮换<strong>不会回收或重启云端实例</strong>，仅在 GCP 测试模式下 Refresh Token 约 7 天过期时需重新登录。</li>
-        <li><strong>内置 MCP 自动注入</strong>：插件自动向 Antigravity 注入 <code>agy-colab-panel-sniper</code>（7 个工具），AI 可直接查 CU 余额、排队抢算力、开关保活与释放实例，与本面板共享实时状态；搭配 Google 官方 Colab MCP 可直接在抢到的 GPU 上执行代码。</li>
+        <li><strong>内置 MCP 自动注入</strong>：插件自动向 Antigravity 注入 <code>agy-colab-panel-sniper</code>（8 个工具，支持多账号切换），AI 可直接查 CU 余额、排队抢算力、开关保活与释放实例，与本面板共享实时状态；搭配 Google 官方 Colab MCP 可直接在抢到的 GPU 上执行代码。</li>
         <li><strong>免 TUN 代理与智能退让</strong>：内置 HTTP / HTTPS / SOCKS5 与 WebSocket 代理隧道（设置页可一键自动检测并测试连通，即时生效无需重启）；若检测到 Agy Powertools 或其他插件已开启免 TUN，本插件会自动智能退让并直接复用其代理；未配置时自动回退系统代理，不可用再直连。</li>
         <li><strong>时长与额度上限</strong>：保活仅防闲置断开，Colab 单次最长运行上限（Free 约 12h / Pro 约 24h）及 CU 耗尽仍会触发回收。</li>
       </ul>
@@ -1133,6 +1252,14 @@
     </div>
 
     <div class="banner err" id="settingsErrorBanner" hidden></div>
+
+    <section class="surface drawer" id="accountsManageCard">
+      <div class="row">
+        <span class="section-title">已连接账号 <span class="count-tag" id="accountsCountTag">0</span></span>
+        <button type="button" class="btn btn-sm btn-primary" id="addAccountBtn">+ 添加 Google 账号</button>
+      </div>
+      <div class="account-manage-list" id="accountsManageList"></div>
+    </section>
 
     <section class="surface drawer" id="settingsCard">
       <div class="row">
@@ -1252,6 +1379,13 @@
         heroGuestBody: document.getElementById('heroGuestBody'),
         guestDesc: document.getElementById('guestDesc'),
         guestConfigBtn: document.getElementById('guestConfigBtn'),
+        accountSwitcher: document.getElementById('accountSwitcher'),
+        authPendingBar: document.getElementById('authPendingBar'),
+        copyPendingAuthUrlBtn: document.getElementById('copyPendingAuthUrlBtn'),
+        activeAccountEmail: document.getElementById('activeAccountEmail'),
+        accountsCountTag: document.getElementById('accountsCountTag'),
+        accountsManageList: document.getElementById('accountsManageList'),
+        addAccountBtn: document.getElementById('addAccountBtn'),
         tierBadge: document.getElementById('tierBadge'),
         cuHeroValue: document.getElementById('cuHeroValue'),
         cuNumber: document.getElementById('cuNumber'),
@@ -1336,6 +1470,8 @@
         proxyFeedback: null,
         mcpBridge: null,
         syncVersion: 0,
+        accounts: [],
+        activeAccount: null,
       };
 
       el.intervalInput.value = String(state.intervalSec);
@@ -1348,6 +1484,92 @@
       let lastSpecsSig = '';
       let lastProjectIdSynced = null;
       let lastProxySigSynced = '';
+      let switchReqSeq = 0;
+
+      function clearActiveOverviewState() {
+        state.subscription = {};
+        state.ccuInfo = null;
+        state.runtimes = [];
+        state.specs = [];
+        state.needsReauth = false;
+        state.permPending = false;
+        state.error = '';
+      }
+
+      function applyOverviewPayload(ov, { syncAccounts = true } = {}) {
+        if (!ov || typeof ov !== 'object') return false;
+        if (syncAccounts) {
+          if (Array.isArray(ov.accounts)) state.accounts = ov.accounts;
+          if (ov.active_account !== undefined) state.activeAccount = ov.active_account || null;
+          if (typeof ov.keep_alive_enabled === 'boolean') state.keepAliveEnabled = ov.keep_alive_enabled;
+          if (ov.keep_alive_stats) state.keepAliveStats = ov.keep_alive_stats;
+          if (Number.isInteger(ov.sync_version)) state.syncVersion = ov.sync_version;
+        }
+
+        const targetId = String(ov.account_id || '').trim().toLowerCase();
+        const activeId = String(state.activeAccount?.id || '').trim().toLowerCase();
+        if (targetId && activeId && targetId !== activeId) {
+          return false;
+        }
+
+        const activeRow = Array.isArray(state.accounts)
+          ? state.accounts.find((a) => a.id === activeId || a.active)
+          : null;
+        if (activeRow) {
+          state.authenticated = Boolean(activeRow.authenticated);
+          state.hasBalanceScope = Boolean(activeRow.has_balance_scope);
+        }
+
+        state.subscription = ov.subscription || {};
+        state.ccuInfo = ov.ccu_info || null;
+        state.runtimes = ov.runtimes || [];
+        state.specs = ov.specs || [];
+        state.needsReauth = Boolean(ov.needs_reauth);
+        state.permPending = Boolean(ov.perm_pending);
+
+        const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
+        if (!state.selectedSpecKey || !sorted.some((s) => specKey(s) === state.selectedSpecKey && s.eligible)) {
+          const firstOk = sorted.find((s) => s.eligible);
+          if (firstOk) {
+            state.selectedSpecKey = specKey(firstOk);
+            try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+          }
+        }
+        state.error = ov.errors && ov.errors.length ? ov.errors.join(' | ') : '';
+        return true;
+      }
+
+      async function switchToAccount(id) {
+        if (!id || id === state.activeAccount?.id) return;
+        const seq = ++switchReqSeq;
+        const nextMeta = Array.isArray(state.accounts) ? state.accounts.find((a) => a.id === id) : null;
+        if (nextMeta) {
+          state.activeAccount = { id: nextMeta.id, email: nextMeta.email, label: nextMeta.label };
+          state.accounts = state.accounts.map((a) => ({ ...a, active: a.id === id }));
+          state.authenticated = Boolean(nextMeta.authenticated);
+          state.hasBalanceScope = Boolean(nextMeta.has_balance_scope);
+        }
+        clearActiveOverviewState();
+        state.loading = true;
+        renderAll();
+        try {
+          const ov = await callApi('/api/accounts/switch', { account_id: id, refresh: true });
+          if (seq !== switchReqSeq) return;
+          if (ov?.ok === false) throw new Error(ov.error || '切换失败');
+          applyOverviewPayload(ov);
+          await pollQueueStatus({ silent: true });
+          const switchedLabel = ov?.account_label || ov?.active_account?.label || nextMeta?.label || id;
+          showToast(`已切换到 ${switchedLabel}`);
+        } catch (err) {
+          if (seq !== switchReqSeq) return;
+          state.error = err.message || String(err);
+        } finally {
+          if (seq === switchReqSeq) {
+            state.loading = false;
+            renderAll();
+          }
+        }
+      }
 
       async function callApi(path, body = {}) {
         const fetcher =
@@ -1520,11 +1742,13 @@
           el.statusLabel.textContent = '正在连接...';
         } else if (state.queue?.running) {
           el.statusDot.className = 'status-dot queuing';
-          el.statusLabel.textContent = `排队抢算力 #${state.queue.attempts || 1}`;
+          const qAcc = state.queue.account_label ? `${state.queue.account_label} · ` : '';
+          el.statusLabel.textContent = `${qAcc}排队抢算力 #${state.queue.attempts || 1}`;
         } else if (state.authenticated) {
           el.statusDot.className = 'status-dot online';
+          const accPrefix = state.activeAccount?.label ? `${state.activeAccount.label} · ` : '';
           el.statusLabel.textContent =
-            state.runtimes.length > 0 ? `${state.runtimes.length} 台实例运行中` : 'Colab 已连接';
+            state.runtimes.length > 0 ? `${accPrefix}${state.runtimes.length} 台实例运行中` : `${accPrefix}Colab 已连接`;
         } else if (state.loginState === 'pending') {
           el.statusDot.className = 'status-dot queuing';
           el.statusLabel.textContent = '等待浏览器授权...';
@@ -1563,11 +1787,71 @@
         }
       }
 
+      function renderAccountSwitcher() {
+        const list = Array.isArray(state.accounts) ? state.accounts : [];
+        if (!state.connected || (!list.length && !state.authenticated)) {
+          el.accountSwitcher.hidden = true;
+          el.accountSwitcher.innerHTML = '';
+          return;
+        }
+        el.accountSwitcher.hidden = false;
+        const pills = list
+          .map((acc) => {
+            const activeCls = acc.active ? ' active' : '';
+            const bal = acc.balance != null ? `${acc.balance >= 100 ? acc.balance.toFixed(1) : acc.balance.toFixed(2)} CU` : (acc.authenticated ? '--' : '需授权');
+            const rtBadge = acc.active_runtimes > 0 ? `<span class="pill-rt">${acc.active_runtimes}台</span>` : '';
+            const tip = `${acc.email || acc.label}${acc.tier ? ` (${acc.tier})` : ''} · ${bal}`;
+            return `<button type="button" class="account-pill${activeCls}" data-switch-account="${escapeHtml(acc.id)}" title="${escapeHtml(tip)}">
+              <span>${escapeHtml(acc.label || acc.email)}</span>
+              <span class="pill-cu">${escapeHtml(bal)}</span>
+              ${rtBadge}
+            </button>`;
+          })
+          .join('');
+        const addBtn = state.hasClientId
+          ? `<button type="button" class="account-add-btn" data-action="add-account" ${state.loginState === 'pending' ? 'disabled' : ''}>${state.loginState === 'pending' ? '授权中...' : '+ 添加账号'}</button>`
+          : '';
+        el.accountSwitcher.innerHTML = pills + addBtn;
+      }
+
+      function renderAccountsManage() {
+        const list = Array.isArray(state.accounts) ? state.accounts : [];
+        el.accountsCountTag.textContent = String(list.length);
+        el.addAccountBtn.disabled = !state.hasClientId || state.loginState === 'pending';
+        if (!list.length) {
+          el.accountsManageList.innerHTML = '<div class="muted" style="font-size:11px;">暂未连接 Google 账号。</div>';
+          return;
+        }
+        el.accountsManageList.innerHTML = list
+          .map((acc) => {
+            const bal = acc.balance != null ? `${acc.balance.toFixed(2)} CU` : (acc.authenticated ? '余额待同步' : '需重新授权');
+            const meta = [acc.email || acc.id, acc.tier || '', bal, acc.active_runtimes > 0 ? `${acc.active_runtimes} 台运行中` : ''].filter(Boolean).join(' · ');
+            return `<div class="account-manage-row">
+              <div class="account-manage-meta">
+                <div class="account-manage-title">
+                  <span>${escapeHtml(acc.label || acc.email)}</span>
+                  ${acc.active ? '<span class="count-tag ok">当前</span>' : ''}
+                </div>
+                <div class="account-manage-sub">${escapeHtml(meta)}</div>
+              </div>
+              <div class="row-actions">
+                ${!acc.active ? `<button type="button" class="btn btn-sm" data-acc-switch="${escapeHtml(acc.id)}">切换</button>` : ''}
+                <button type="button" class="btn btn-sm" data-acc-reauth="${escapeHtml(acc.email || acc.id)}" ${state.loginState === 'pending' ? 'disabled' : ''}>重登</button>
+                <button type="button" class="btn btn-sm btn-danger" data-acc-remove="${escapeHtml(acc.id)}">移除</button>
+              </div>
+            </div>`;
+          })
+          .join('');
+      }
+
       function renderHeroAndSwitches() {
+        renderAccountSwitcher();
+        el.authPendingBar.hidden = !(state.authenticated && state.loginState === 'pending' && state.authUrl);
         el.heroAuthBody.hidden = !state.authenticated;
         el.heroGuestBody.hidden = state.authenticated || !state.connected;
 
         if (state.authenticated) {
+          el.activeAccountEmail.textContent = state.activeAccount?.email ? `(${state.activeAccount.email})` : '';
           const tier = formatTier(state.subscription);
           el.tierBadge.textContent = tier.label;
           el.tierBadge.setAttribute('data-tone', tier.tone);
@@ -1776,8 +2060,10 @@
       function renderSettings() {
         el.mainView.hidden = state.showSettings;
         el.settingsView.hidden = !state.showSettings;
+        renderAccountsManage();
         el.oauthCredLabel.textContent = `OAuth 凭证（${state.hasClientId ? state.clientIdPreview : '未配置'}）`;
         el.logoutBtn.hidden = !state.authenticated;
+        el.logoutBtn.textContent = state.activeAccount?.label ? `退出 ${state.activeAccount.label}` : '退出登录';
         el.settingsErrorBanner.hidden = !state.settingsError;
         if (state.settingsError) el.settingsErrorBanner.textContent = state.settingsError;
         if (document.activeElement !== el.projectIdInput && lastProjectIdSynced !== state.quotaProjectId) {
@@ -2156,6 +2442,7 @@
 
       function applySyncSnapshot(snap) {
         if (!snap || typeof snap !== 'object') return;
+        const prevActiveId = state.activeAccount?.id || '';
         if (Number.isInteger(snap.version)) state.syncVersion = snap.version;
         state.connected = true;
         state.failCount = 0;
@@ -2165,6 +2452,9 @@
         if (typeof snap.has_client_id === 'boolean') state.hasClientId = snap.has_client_id;
         if (typeof snap.client_id_preview === 'string') state.clientIdPreview = snap.client_id_preview;
         if (typeof snap.quota_project_id === 'string') state.quotaProjectId = snap.quota_project_id;
+        if (Array.isArray(snap.accounts)) state.accounts = snap.accounts;
+        if (snap.active_account !== undefined) state.activeAccount = snap.active_account || null;
+        const nextActiveId = state.activeAccount?.id || '';
         if (typeof snap.login_state === 'string') state.loginState = snap.login_state;
         if (typeof snap.auth_url === 'string') state.authUrl = snap.auth_url;
         if (typeof snap.keep_alive_enabled === 'boolean') state.keepAliveEnabled = snap.keep_alive_enabled;
@@ -2181,26 +2471,13 @@
           }
         }
 
-        if (snap.overview && state.authenticated) {
-          const ov = snap.overview;
-          state.subscription = ov.subscription || {};
-          state.ccuInfo = ov.ccu_info || null;
-          state.runtimes = ov.runtimes || [];
-          state.specs = ov.specs || [];
-          state.needsReauth = Boolean(ov.needs_reauth);
-          state.permPending = Boolean(ov.perm_pending);
-          const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
-          if (!state.selectedSpecKey || !sorted.some((s) => specKey(s) === state.selectedSpecKey && s.eligible)) {
-            const firstOk = sorted.find((s) => s.eligible);
-            if (firstOk) state.selectedSpecKey = specKey(firstOk);
-          }
-          state.error = ov.errors && ov.errors.length ? ov.errors.join(' | ') : '';
-        } else if (!state.authenticated) {
-          state.ccuInfo = null;
-          state.runtimes = [];
-          state.needsReauth = false;
-          state.permPending = false;
-          if (snap.login_error) state.error = snap.login_error;
+        const ovAccountId = String(snap.overview?.account_id || '').trim().toLowerCase();
+        const ovMatchesActive = !ovAccountId || !nextActiveId || ovAccountId === nextActiveId.toLowerCase();
+        if (snap.overview && state.authenticated && ovMatchesActive) {
+          applyOverviewPayload(snap.overview, { syncAccounts: false });
+        } else if (!state.authenticated || (prevActiveId && nextActiveId && prevActiveId !== nextActiveId)) {
+          clearActiveOverviewState();
+          if (!state.authenticated && snap.login_error) state.error = snap.login_error;
         }
 
         if (snap.queue) {
@@ -2224,8 +2501,10 @@
       async function syncPulse() {
         if (syncPulseInFlight || state.loading || document.visibilityState === 'hidden') return;
         syncPulseInFlight = true;
+        const seqBefore = switchReqSeq;
         try {
           const res = await callApi('/api/sync', { since: state.syncVersion });
+          if (seqBefore !== switchReqSeq) return;
           if (res && res.ok && !res.unchanged) {
             applySyncSnapshot(res);
           }
@@ -2237,12 +2516,14 @@
       }
 
       async function syncAll({ refreshOverview = true, silent = false, manual = false } = {}) {
+        const seqBefore = switchReqSeq;
         if (!silent && refreshOverview) {
           state.loading = true;
           renderTopbar();
         }
         try {
           const st = await callApi('/api/status');
+          if (seqBefore !== switchReqSeq) return;
           state.connected = true;
           state.failCount = 0;
 
@@ -2252,6 +2533,8 @@
           state.hasClientId = Boolean(st.has_client_id);
           state.clientIdPreview = st.client_id_preview || '';
           state.quotaProjectId = st.quota_project_id || '';
+          if (Array.isArray(st.accounts)) state.accounts = st.accounts;
+          if (st.active_account !== undefined) state.activeAccount = st.active_account || null;
           state.loginState = st.login_state || 'idle';
           state.authUrl = st.auth_url || '';
           if (Number.isInteger(st.sync_version)) state.syncVersion = st.sync_version;
@@ -2277,28 +2560,10 @@
                 renderTopbar();
               }
               const ov = await callApi('/api/overview', { manual: Boolean(manual || justFinishedAuth) });
+              if (seqBefore !== switchReqSeq) return;
               state.loading = false;
               if (ov.ok) {
-                state.subscription = ov.subscription || {};
-                state.ccuInfo = ov.ccu_info || null;
-                state.runtimes = ov.runtimes || [];
-                state.specs = ov.specs || [];
-                state.needsReauth = Boolean(ov.needs_reauth);
-                state.permPending = Boolean(ov.perm_pending);
-                if (typeof ov.keep_alive_enabled === 'boolean') state.keepAliveEnabled = ov.keep_alive_enabled;
-                if (ov.keep_alive_stats) state.keepAliveStats = ov.keep_alive_stats;
-                if (Number.isInteger(ov.sync_version)) state.syncVersion = ov.sync_version;
-
-                const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
-                if (!state.selectedSpecKey || !sorted.some((s) => specKey(s) === state.selectedSpecKey && s.eligible)) {
-                  const firstOk = sorted.find((s) => s.eligible);
-                  if (firstOk) {
-                    state.selectedSpecKey = specKey(firstOk);
-                    try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
-                  }
-                }
-
-                state.error = ov.errors && ov.errors.length ? ov.errors.join(' | ') : '';
+                applyOverviewPayload(ov);
                 if (manual && !silent && !state.error) showToast('已同步');
               } else if (ov.error) {
                 state.error = ov.error;
@@ -2306,9 +2571,9 @@
             }
             await pollQueueStatus({ silent: true });
           } else {
+            clearActiveOverviewState();
+            if (st.login_error) state.error = st.login_error;
             state.loading = false;
-            state.needsReauth = false;
-            state.permPending = false;
           }
 
           clearTimeout(permRetryTimer);
@@ -2363,17 +2628,19 @@
         } catch {}
       }
 
-      async function triggerLogin() {
+      async function triggerLogin(opts = {}) {
         state.error = '';
         state.loginState = 'pending';
         renderTopbar();
         renderHeroAndSwitches();
+        renderSettings();
         try {
-          const res = await callApi('/api/auth/login');
+          const res = await callApi('/api/auth/login', opts);
           if (res.ok === false) throw new Error(res.error || '登录失败');
           if (res.auth_url) state.authUrl = res.auth_url;
           renderTopbar();
           renderHeroAndSwitches();
+          renderSettings();
           clearTimeout(authPollTimer);
           authPollTimer = setTimeout(() => syncAll({ refreshOverview: false, silent: true }), 1800);
         } catch (err) {
@@ -2381,6 +2648,7 @@
           state.error = err.message || String(err);
           renderTopbar();
           renderHeroAndSwitches();
+          renderSettings();
         }
       }
 
@@ -2620,17 +2888,70 @@
       });
 
       el.logoutBtn.addEventListener('click', async () => {
-        await callApi('/api/auth/logout');
-        state.authenticated = false;
-        state.ccuInfo = null;
-        state.hasBalanceScope = false;
-        state.runtimes = [];
+        await callApi('/api/auth/logout', { account_id: state.activeAccount?.id || '' });
         state.showSettings = false;
-        showToast('已退出');
-        await syncAll({ refreshOverview: false });
+        showToast('已退出当前账号');
+        await syncAll({ refreshOverview: true });
       });
 
-      el.loginBtn.addEventListener('click', () => { void triggerLogin(); });
+      el.accountSwitcher.addEventListener('click', async (e) => {
+        const switchBtn = e.target.closest?.('[data-switch-account]');
+        if (switchBtn) {
+          const id = switchBtn.getAttribute('data-switch-account');
+          await switchToAccount(id);
+          return;
+        }
+        const addBtn = e.target.closest?.('[data-action="add-account"]');
+        if (addBtn) {
+          void triggerLogin({ mode: 'add' });
+        }
+      });
+
+      el.copyPendingAuthUrlBtn.addEventListener('click', () => {
+        if (state.authUrl) {
+          navigator.clipboard?.writeText(state.authUrl).then(() => showToast('已复制链接'));
+        }
+      });
+
+      el.addAccountBtn.addEventListener('click', () => {
+        state.showSettings = false;
+        void triggerLogin({ mode: 'add' });
+      });
+
+      el.accountsManageList.addEventListener('click', async (e) => {
+        const sw = e.target.closest?.('[data-acc-switch]');
+        if (sw) {
+          const id = sw.getAttribute('data-acc-switch');
+          state.showSettings = false;
+          await switchToAccount(id);
+          return;
+        }
+        const reauth = e.target.closest?.('[data-acc-reauth]');
+        if (reauth) {
+          const hint = reauth.getAttribute('data-acc-reauth');
+          state.showSettings = false;
+          void triggerLogin({ mode: 'add', login_hint: hint });
+          return;
+        }
+        const rem = e.target.closest?.('[data-acc-remove]');
+        if (rem) {
+          const id = rem.getAttribute('data-acc-remove');
+          try {
+            const res = await callApi('/api/accounts/remove', { account_id: id });
+            if (res?.ok === false) throw new Error(res.error || '移除失败');
+            clearActiveOverviewState();
+            showToast('已移除账号');
+            await syncAll({ refreshOverview: true, silent: true });
+          } catch (err) {
+            state.settingsError = err.message || String(err);
+            renderSettings();
+          }
+        }
+      });
+
+      el.loginBtn.addEventListener('click', () => {
+        void triggerLogin({ login_hint: state.activeAccount?.email || '' });
+      });
 
       el.copyAuthUrlBtn.addEventListener('click', () => {
         if (state.authUrl) {
@@ -2642,7 +2963,7 @@
         const btn = e.target.closest?.('[data-action]');
         if (!btn) return;
         const action = btn.getAttribute('data-action');
-        if (action === 'login') void triggerLogin();
+        if (action === 'login') void triggerLogin({ login_hint: state.activeAccount?.email || '' });
         else if (action === 'copy-auth-url' && state.authUrl) {
           navigator.clipboard?.writeText(state.authUrl).then(() => showToast('已复制链接'));
         }
@@ -2659,7 +2980,9 @@
           state.keepAliveEnabled = Boolean(res.keep_alive_enabled);
           if (res.keep_alive_stats) state.keepAliveStats = res.keep_alive_stats;
           if (res.runtimes) state.runtimes = res.runtimes;
+          if (Array.isArray(res.accounts)) state.accounts = res.accounts;
           showToast(state.keepAliveEnabled ? '已开启保活' : '已关闭保活');
+          renderHeroAndSwitches();
           renderRuntimes();
         } catch (err) {
           state.error = err.message || String(err);

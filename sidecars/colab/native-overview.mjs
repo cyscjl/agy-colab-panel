@@ -100,7 +100,7 @@ function connectCdp(url) {
 }
 
 function buildInjectedScript(origin) {
-  const version = '1.9.1';
+  const version = '1.10.0-multi';
   return `(() => {
   if (location.origin !== ${JSON.stringify(origin)} || window !== window.top) return;
   if (globalThis.__colabOverviewPanel?.version === ${JSON.stringify(version)} && globalThis.__colabOverviewPanel?.active) return;
@@ -237,6 +237,12 @@ function buildInjectedScript(origin) {
 
       .cb-err { padding: 6px 8px; border-radius: 7px; background: rgba(239, 68, 68, 0.13); border: 1px solid rgba(239, 68, 68, 0.24); color: #f87171; font-size: 11px; line-height: 1.45; word-break: break-word; }
       .cb-toast { font-size: 10.5px; font-weight: 500; color: #4ade80; background: rgba(34, 197, 94, 0.14); padding: 1px 6px; border-radius: 999px; white-space: nowrap; }
+      .cb-acc-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding-bottom: 5px; margin-bottom: 2px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+      .cb-acc-pill { appearance: none; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--border) 85%, transparent); background: color-mix(in srgb, var(--foreground) 5%, transparent); color: var(--muted-foreground); font: inherit; font-size: 10.5px; font-weight: 500; cursor: pointer; transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
+      .cb-acc-pill:hover { background: color-mix(in srgb, var(--foreground) 10%, transparent); color: var(--foreground); }
+      .cb-acc-pill.active { border-color: color-mix(in srgb, var(--primary) 55%, transparent); background: color-mix(in srgb, var(--primary) 16%, transparent); color: var(--foreground); font-weight: 600; }
+      .cb-acc-add { appearance: none; display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 6px; border-radius: 999px; border: 1px dashed color-mix(in srgb, var(--border) 85%, transparent); background: transparent; color: var(--muted-foreground); font: inherit; font-size: 10.5px; cursor: pointer; }
+      .cb-acc-add:hover { color: var(--foreground); border-color: var(--primary); }
     \`;
 
   const STORAGE_OPEN_KEY = 'colab-overview-sec-open';
@@ -273,6 +279,8 @@ function buildInjectedScript(origin) {
     intervalSec: 30,
     queue: { running: false, attempts: 0, status_text: '空闲', logs: [] },
     wasQueueRunning: false,
+    accounts: [],
+    activeAccount: null,
   };
 
   let mountEl = null;
@@ -281,6 +289,54 @@ function buildInjectedScript(origin) {
   let authPollTimer = null;
   let permRetryTimer = null;
   let lastFocusSyncAt = 0;
+  let switchReqSeq = 0;
+
+  function clearActiveOverviewState() {
+    state.subscription = {};
+    state.ccuInfo = null;
+    state.runtimes = [];
+    state.specs = [];
+    state.needsReauth = false;
+    state.permPending = false;
+    state.error = '';
+  }
+
+  function applyOverviewPayload(ov, { syncAccounts = true } = {}) {
+    if (!ov || typeof ov !== 'object') return false;
+    if (syncAccounts) {
+      if (Array.isArray(ov.accounts)) state.accounts = ov.accounts;
+      if (ov.active_account !== undefined) state.activeAccount = ov.active_account || null;
+      if (typeof ov.keep_alive_enabled === 'boolean') state.keepAliveEnabled = ov.keep_alive_enabled;
+    }
+    const targetId = String(ov.account_id || '').trim().toLowerCase();
+    const activeId = String(state.activeAccount?.id || '').trim().toLowerCase();
+    if (targetId && activeId && targetId !== activeId) {
+      return false;
+    }
+    const activeRow = Array.isArray(state.accounts)
+      ? state.accounts.find((a) => a.id === activeId || a.active)
+      : null;
+    if (activeRow) {
+      state.authenticated = Boolean(activeRow.authenticated);
+      state.hasBalanceScope = Boolean(activeRow.has_balance_scope);
+    }
+    state.subscription = ov.subscription || {};
+    state.ccuInfo = ov.ccu_info || null;
+    state.runtimes = ov.runtimes || [];
+    state.specs = ov.specs || [];
+    state.needsReauth = Boolean(ov.needs_reauth);
+    state.permPending = Boolean(ov.perm_pending);
+    const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
+    if (!state.selectedSpecKey || !sorted.some(s => specKey(s) === state.selectedSpecKey && s.eligible)) {
+      const firstOk = sorted.find(s => s.eligible);
+      if (firstOk) {
+        state.selectedSpecKey = specKey(firstOk);
+        try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+      }
+    }
+    state.error = ov.errors && ov.errors.length ? ov.errors.join(' | ') : '';
+    return true;
+  }
 
   function showToast(msg) {
     state.toastMsg = msg;
@@ -408,18 +464,22 @@ function buildInjectedScript(origin) {
   }
 
   async function syncAll({ refreshOverview = true, silent = false, manual = false } = {}) {
+    const seqBefore = switchReqSeq;
     if (!silent && refreshOverview) {
       state.loading = true;
       render();
     }
     try {
       const st = await callHost('status');
+      if (seqBefore !== switchReqSeq) return;
       const prevLoginState = state.loginState;
       state.authenticated = Boolean(st.authenticated);
       state.hasBalanceScope = Boolean(st.has_balance_scope);
       state.hasClientId = Boolean(st.has_client_id);
       state.clientIdPreview = st.client_id_preview || '';
       state.quotaProjectId = st.quota_project_id || '';
+      if (Array.isArray(st.accounts)) state.accounts = st.accounts;
+      if (st.active_account !== undefined) state.activeAccount = st.active_account || null;
       state.loginState = st.login_state || 'idle';
       state.authUrl = st.auth_url || '';
       if (st.ui_prefs) {
@@ -442,25 +502,10 @@ function buildInjectedScript(origin) {
             render();
           }
           const ov = await callHost('overview', { manual: Boolean(manual || justFinishedAuth) });
+          if (seqBefore !== switchReqSeq) return;
           state.loading = false;
           if (ov.ok) {
-            state.subscription = ov.subscription || {};
-            state.ccuInfo = ov.ccu_info || null;
-            state.runtimes = ov.runtimes || [];
-            state.specs = ov.specs || [];
-            state.needsReauth = Boolean(ov.needs_reauth);
-            state.permPending = Boolean(ov.perm_pending);
-            if (typeof ov.keep_alive_enabled === 'boolean') state.keepAliveEnabled = ov.keep_alive_enabled;
-            const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
-            if (!state.selectedSpecKey || !sorted.some(s => specKey(s) === state.selectedSpecKey && s.eligible)) {
-              const firstOk = sorted.find(s => s.eligible);
-              if (firstOk) {
-                state.selectedSpecKey = specKey(firstOk);
-                try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
-              }
-            }
-            if (ov.errors && ov.errors.length) state.error = ov.errors.join(' | ');
-            else state.error = '';
+            applyOverviewPayload(ov);
             if (manual && !silent && !state.error) {
               showToast('已同步');
             }
@@ -470,9 +515,9 @@ function buildInjectedScript(origin) {
         }
         await pollQueueStatus({ silent: true });
       } else {
+        clearActiveOverviewState();
+        if (st.login_error) state.error = st.login_error;
         state.loading = false;
-        state.needsReauth = false;
-        state.permPending = false;
       }
 
       clearTimeout(permRetryTimer);
@@ -540,14 +585,28 @@ function buildInjectedScript(origin) {
 
   function computeBadge() {
     if (!state.hasClientId) return { text: '待配置', tone: 'warning' };
-    if (!state.authenticated) return { text: state.loginState === 'pending' ? '授权中' : '未登录', tone: state.loginState === 'pending' ? 'active' : undefined };
+    if (!state.authenticated && state.accounts.length === 0) return { text: state.loginState === 'pending' ? '授权中' : '未登录', tone: state.loginState === 'pending' ? 'active' : undefined };
     if (state.queue?.running) return { text: \`排队 #\${state.queue.attempts || 1}\`, tone: 'warning' };
-    if (state.runtimes?.length > 0) {
-      const firstSpec = state.runtimes[0]?.runtimeSpec || {};
-      const accel = firstSpec.accelerator && firstSpec.accelerator !== 'NONE' ? firstSpec.accelerator : 'CPU';
-      return { text: state.runtimes.length === 1 ? accel : \`\${state.runtimes.length} 台 (\${accel})\`, tone: 'success' };
+    const totalRts = state.accounts.length > 1
+      ? state.accounts.reduce((acc, a) => acc + (Number(a.active_runtimes) || 0), 0)
+      : (state.runtimes?.length || 0);
+    if (totalRts > 0) {
+      if (state.runtimes?.length > 0) {
+        const firstSpec = state.runtimes[0]?.runtimeSpec || {};
+        const accel = firstSpec.accelerator && firstSpec.accelerator !== 'NONE' ? firstSpec.accelerator : 'CPU';
+        return { text: totalRts === 1 ? accel : \`\${totalRts} 台 (\${accel})\`, tone: 'success' };
+      }
+      return { text: \`\${totalRts} 台运行中\`, tone: 'success' };
     }
     if (state.open) return { text: '' };
+    if (state.accounts.length > 1) {
+      const validBals = state.accounts.filter((a) => a.balance != null);
+      if (validBals.length > 0) {
+        const sum = validBals.reduce((s, a) => s + Number(a.balance || 0), 0);
+        return { text: \`\${state.accounts.length}账号 · \${sum >= 100 ? sum.toFixed(0) : sum.toFixed(1)} CU\`, tone: 'success' };
+      }
+      return { text: \`\${state.accounts.length} 账号\`, tone: 'active' };
+    }
     const tier = formatTier(state.subscription);
     const bal = state.ccuInfo?.ok && state.ccuInfo.balance != null ? Number(state.ccuInfo.balance) : null;
     const balPart = bal != null ? \` · \${bal >= 100 ? bal.toFixed(1) : bal.toFixed(2)} CU\` : '';
@@ -652,8 +711,23 @@ function buildInjectedScript(origin) {
           }
         }
 
+        const accBarHtml = state.accounts.length > 0
+          ? \`<div class="cb-acc-bar">\${state.accounts.map((acc) => {
+              const balStr = acc.balance != null ? (acc.balance >= 100 ? acc.balance.toFixed(0) : acc.balance.toFixed(1)) : '--';
+              const rtTag = acc.active_runtimes > 0 ? \` · \${acc.active_runtimes}台\` : '';
+              return \`<button type="button" class="cb-acc-pill \${acc.active ? 'active' : ''}" data-action="switch-account" data-account-id="\${escapeHtml(acc.id)}" title="\${escapeHtml(acc.email || acc.label)}">\${escapeHtml(acc.label || acc.email)} \${escapeHtml(balStr)}\${escapeHtml(rtTag)}</button>\`;
+            }).join('')}\${state.hasClientId ? \`<button type="button" class="cb-acc-add" data-action="add-account" title="添加 Google 账号">+</button>\` : ''}</div>\`
+          : '';
+
         const heroRow = \`
           <div class="cb-surface cb-hero">
+            \${accBarHtml}
+            \${(state.authenticated && state.loginState === 'pending' && state.authUrl) ? \`
+              <div class="cb-row" style="font-size:10.5px;">
+                <span class="cb-muted">等待新账号授权...</span>
+                <button type="button" class="cb-btn cb-btn-sm" data-action="copy-auth-url">复制授权链接</button>
+              </div>
+            \` : ''}
             <div class="cb-row">
               <div class="cb-left">
                 <span class="cb-dot \${state.queue?.running ? 'queuing' : state.authenticated ? 'online' : ''}"></span>
@@ -928,7 +1002,9 @@ function buildInjectedScript(origin) {
       callHost('runtime.keepalive', { enabled: true })
         .then((res) => {
           if (res?.runtimes) state.runtimes = res.runtimes;
+          if (Array.isArray(res?.accounts)) state.accounts = res.accounts;
           showToast('已续期保活');
+          render();
         })
         .catch((err) => {
           state.error = err.message;
@@ -952,11 +1028,60 @@ function buildInjectedScript(origin) {
           state.error = err.message;
           render();
         });
+    } else if (action === 'switch-account') {
+      const id = btn.getAttribute('data-account-id');
+      if (!id || id === state.activeAccount?.id) return;
+      const seq = ++switchReqSeq;
+      const nextMeta = state.accounts.find((a) => a.id === id) || null;
+      if (nextMeta) {
+        state.activeAccount = { id: nextMeta.id, email: nextMeta.email, label: nextMeta.label };
+        state.accounts = state.accounts.map((a) => ({ ...a, active: a.id === id }));
+        state.authenticated = Boolean(nextMeta.authenticated);
+        state.hasBalanceScope = Boolean(nextMeta.has_balance_scope);
+      }
+      clearActiveOverviewState();
+      state.loading = true;
+      render();
+      callHost('accounts.switch', { account_id: id, refresh: true })
+        .then((ov) => {
+          if (seq !== switchReqSeq) return;
+          if (ov?.ok === false) throw new Error(ov.error || '切换失败');
+          applyOverviewPayload(ov);
+          if (ov?.account_label) showToast(\`已切至 \${ov.account_label}\`);
+          return pollQueueStatus({ silent: true });
+        })
+        .catch((err) => {
+          if (seq !== switchReqSeq) return;
+          state.error = err.message;
+          render();
+        })
+        .finally(() => {
+          if (seq !== switchReqSeq) return;
+          state.loading = false;
+          render();
+        });
+    } else if (action === 'add-account') {
+      state.error = '';
+      state.loginState = 'pending';
+      render();
+      callHost('auth.login', { mode: 'add' })
+        .then((res) => {
+          if (res.ok === false) throw new Error(res.error || '登录失败');
+          if (res.auth_url) state.authUrl = res.auth_url;
+          render();
+          clearTimeout(authPollTimer);
+          authPollTimer = setTimeout(() => syncAll({ refreshOverview: false, silent: true }), 1800);
+        })
+        .catch((err) => {
+          state.loginState = 'idle';
+          state.error = err.message;
+          render();
+        });
     } else if (action === 'login') {
       state.error = '';
       state.loginState = 'pending';
       render();
-      callHost('auth.login')
+      callHost('auth.login', { login_hint: state.activeAccount?.email || '' })
         .then((res) => {
           if (res.ok === false) throw new Error(res.error || '登录失败');
           if (res.auth_url) state.authUrl = res.auth_url;
@@ -974,14 +1099,10 @@ function buildInjectedScript(origin) {
         navigator.clipboard?.writeText(state.authUrl).then(() => showToast('已复制链接'));
       }
     } else if (action === 'logout') {
-      callHost('auth.logout').then(() => {
-        state.authenticated = false;
-        state.ccuInfo = null;
-        state.hasBalanceScope = false;
-        state.runtimes = [];
+      callHost('auth.logout', { account_id: state.activeAccount?.id || '' }).then(() => {
         state.showSettings = false;
         showToast('已退出');
-        syncAll({ refreshOverview: false });
+        syncAll({ refreshOverview: true });
       });
     } else if (action === 'delete-rt') {
       const idx = Number(btn.getAttribute('data-idx'));
@@ -1060,11 +1181,15 @@ function buildInjectedScript(origin) {
 
   function applySync(snap) {
     if (!snap || typeof snap !== 'object') return;
+    const prevActiveId = state.activeAccount?.id || '';
     if (typeof snap.authenticated === 'boolean') state.authenticated = snap.authenticated;
     if (typeof snap.has_balance_scope === 'boolean') state.hasBalanceScope = snap.has_balance_scope;
     if (typeof snap.has_client_id === 'boolean') state.hasClientId = snap.has_client_id;
     if (typeof snap.client_id_preview === 'string') state.clientIdPreview = snap.client_id_preview;
     if (typeof snap.quota_project_id === 'string') state.quotaProjectId = snap.quota_project_id;
+    if (Array.isArray(snap.accounts)) state.accounts = snap.accounts;
+    if (snap.active_account !== undefined) state.activeAccount = snap.active_account || null;
+    const nextActiveId = state.activeAccount?.id || '';
     if (typeof snap.login_state === 'string') state.loginState = snap.login_state;
     if (typeof snap.auth_url === 'string') state.authUrl = snap.auth_url;
     if (typeof snap.keep_alive_enabled === 'boolean') state.keepAliveEnabled = snap.keep_alive_enabled;
@@ -1077,26 +1202,13 @@ function buildInjectedScript(origin) {
         state.intervalSec = Math.max(15, Math.min(300, Number(snap.ui_prefs.interval_sec)));
       }
     }
-    if (snap.overview && state.authenticated) {
-      const ov = snap.overview;
-      state.subscription = ov.subscription || {};
-      state.ccuInfo = ov.ccu_info || null;
-      state.runtimes = ov.runtimes || [];
-      state.specs = ov.specs || [];
-      state.needsReauth = Boolean(ov.needs_reauth);
-      state.permPending = Boolean(ov.perm_pending);
-      const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
-      if (!state.selectedSpecKey || !sorted.some(s => specKey(s) === state.selectedSpecKey && s.eligible)) {
-        const firstOk = sorted.find(s => s.eligible);
-        if (firstOk) state.selectedSpecKey = specKey(firstOk);
-      }
-      state.error = ov.errors && ov.errors.length ? ov.errors.join(' | ') : '';
-    } else if (!state.authenticated) {
-      state.ccuInfo = null;
-      state.runtimes = [];
-      state.needsReauth = false;
-      state.permPending = false;
-      if (snap.login_error) state.error = snap.login_error;
+    const ovAccountId = String(snap.overview?.account_id || '').trim().toLowerCase();
+    const ovMatchesActive = !ovAccountId || !nextActiveId || ovAccountId === nextActiveId.toLowerCase();
+    if (snap.overview && state.authenticated && ovMatchesActive) {
+      applyOverviewPayload(snap.overview, { syncAccounts: false });
+    } else if (!state.authenticated || (prevActiveId && nextActiveId && prevActiveId !== nextActiveId)) {
+      clearActiveOverviewState();
+      if (!state.authenticated && snap.login_error) state.error = snap.login_error;
     }
     if (snap.queue) {
       const prevRunning = state.wasQueueRunning;
