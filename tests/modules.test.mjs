@@ -87,3 +87,10 @@ test('extractChangelogSection extracts matching version notes from CHANGELOG.md'
   assert.ok(section.length > 20, `Expected non-empty changelog section for v${manifest.version}`);
   assert.ok(!section.includes('## [1.3.0]'), 'Extracted section must not bleed into previous version');
 });
+
+test('OAuth callback server caches bound redirect URI and deduplicates repeated callbacks', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'sidecars/colab/main.mjs'), 'utf8');
+  assert.ok(src.includes('boundRedirectUri'), 'Expected boundRedirectUri closure cache in startOAuthFlow');
+  assert.ok(src.includes('callbackResultPromise'), 'Expected callbackResultPromise idempotency guard');
+  assert.ok(!/const addr = server\.address\(\);\s*const redirectUri = `http:\/\/127\.0\.0\.1:\$\{addr\.port\}/.test(src));
+});

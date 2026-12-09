@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const INJECTED_SCRIPT_VERSION = '1.16.0';
+export const INJECTED_SCRIPT_VERSION = '1.17.0';
 
 export function getDevToolsPortFile() {
   if (process.env.ANTIGRAVITY_CDP_PORT_FILE) return process.env.ANTIGRAVITY_CDP_PORT_FILE;
@@ -200,7 +200,6 @@ export function buildInjectedScript(origin) {
       .cb-hero { display: flex; flex-direction: column; gap: 4px; padding: 1px 0 0; min-width: 0; max-width: 100%; }
       .cb-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
       .cb-hero-id { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1 1 auto; }
-      .cb-acc-static { font-size: 11.5px; font-weight: 550; color: var(--cb-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 145px; opacity: 0.9; }
       .cb-acc-trigger { appearance: none; display: inline-flex; align-items: center; gap: 3px; min-width: 0; max-width: 155px; height: 21px; padding: 0 5px; margin-left: -4px; border-radius: 5px; border: 1px solid transparent; background: transparent; color: var(--cb-fg); font: inherit; font-size: 11.5px; font-weight: 550; cursor: pointer; transition: background 120ms ease, border-color 120ms ease; }
       .cb-acc-trigger:hover, .cb-acc-trigger[aria-expanded=true] { background: color-mix(in srgb, var(--cb-fg) 7%, transparent); border-color: color-mix(in srgb, var(--cb-border) 75%, transparent); }
       .cb-acc-trigger-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -216,6 +215,7 @@ export function buildInjectedScript(origin) {
       .cb-acc-opt-right { display: inline-flex; align-items: center; gap: 5px; flex: none; font-variant-numeric: tabular-nums; font-size: 10.5px; color: var(--cb-muted); }
       .cb-acc-opt.active .cb-acc-opt-right { color: var(--cb-fg); }
       .cb-acc-check { color: var(--cb-primary); font-size: 11px; font-weight: 700; width: 10px; text-align: center; }
+      .cb-acc-menu-foot { padding: 4px 6px 2px; border-top: 1px solid color-mix(in srgb, var(--cb-border) 50%, transparent); font-size: 10px; color: var(--cb-muted); line-height: 1.4; }
 
       .cb-metric-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; min-width: 0; }
       .cb-metric-sub { font-size: 10.5px; color: var(--cb-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
@@ -863,18 +863,21 @@ export function buildInjectedScript(origin) {
         }
       }
 
-      const accIdentityHtml = (state.authenticated || multiAcc)
-        ? (multiAcc
-            ? \`<button type="button" class="cb-acc-trigger" data-action="toggle-acc-menu" aria-expanded="\${state.accMenuOpen ? 'true' : 'false'}" title="当前账号: \${escapeHtml(activeEmail || activeLabel)}（点击切换账号）">
-                <span class="cb-acc-trigger-label">\${escapeHtml(activeLabel || '切换账号')}</span>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
-              </button>\`
-            : \`<span class="cb-acc-static" title="\${escapeHtml(activeEmail || activeLabel)}">\${escapeHtml(activeLabel || 'Colab 账号')}</span>\`)
+      const hasAnyAccount = state.authenticated || accounts.length > 0;
+      const accIdentityHtml = hasAnyAccount
+        ? \`<button type="button" class="cb-acc-trigger" data-action="toggle-acc-menu" aria-expanded="\${state.accMenuOpen ? 'true' : 'false'}" title="当前账号: \${escapeHtml(activeEmail || activeLabel)}（点击切换或查看账号）">
+            <span class="cb-acc-trigger-label">\${escapeHtml(activeLabel || '切换账号')}</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+          </button>\`
         : \`<span class="cb-muted">\${state.hasClientId ? '未登录 Colab' : '未配置 OAuth'}</span>\`;
 
-      const accMenuHtml = (multiAcc && state.accMenuOpen)
+      const menuAccounts = accounts.length > 0
+        ? accounts
+        : (state.activeAccount ? [{ ...state.activeAccount, active: true, authenticated: state.authenticated, tier: tier.label }] : []);
+
+      const accMenuHtml = (hasAnyAccount && state.accMenuOpen)
         ? \`<div class="cb-acc-menu" role="listbox" aria-label="切换 Colab 账号">
-            \${accounts.map((acc) => {
+            \${menuAccounts.map((acc) => {
               const isActive = Boolean(acc.active || (activeId && acc.id === activeId));
               const accTier = formatTierCode(acc.tier);
               const balVal = isActive && state.ccuInfo?.ok && state.ccuInfo.balance != null
@@ -900,6 +903,7 @@ export function buildInjectedScript(origin) {
                 </button>
               \`;
             }).join('')}
+            \${menuAccounts.length <= 1 ? '<div class="cb-acc-menu-foot">当前仅 1 个账号 · 可在侧边「Colab 算力面板」添加更多账号</div>' : ''}
           </div>\`
         : '';
 

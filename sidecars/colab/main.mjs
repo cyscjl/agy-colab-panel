@@ -255,13 +255,16 @@ const authState = {
   server: null,
 };
 
-function stopPendingOAuthServer() {
-  if (authState.server) {
-    try {
-      authState.server.close();
-    } catch {}
+function stopPendingOAuthServer(targetServer = null) {
+  const srv = targetServer || authState.server;
+  if (!srv) return;
+  if (!targetServer || authState.server === targetServer) {
     authState.server = null;
   }
+  try {
+    srv.close();
+    srv.closeIdleConnections?.();
+  } catch {}
 }
 
 async function fetchGoogleUserEmail(accessToken, idToken = '') {
@@ -350,12 +353,33 @@ async function startOAuthFlow(options = {}) {
   const codeChallenge = base64Url(crypto.createHash('sha256').update(codeVerifier).digest());
 
   return await new Promise((resolve, reject) => {
+    let boundRedirectUri = '';
+    let callbackResultPromise = null;
+
+    const sendHtml = (res, statusCode, html) => {
+      if (res.writableEnded) return;
+      res.writeHead(statusCode, {
+        'Content-Type': 'text/html; charset=utf-8',
+        Connection: 'close',
+      });
+      res.end(html);
+    };
+
     const server = http.createServer(async (req, res) => {
       try {
         const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
         if (reqUrl.pathname !== '/callback') {
-          res.writeHead(404);
-          res.end('Not Found');
+          if (!res.writableEnded) {
+            res.writeHead(404, { Connection: 'close' });
+            res.end('Not Found');
+          }
+          return;
+        }
+
+        // 幂等复用：防止浏览器重复请求/预取或 keep-alive 重试重复消费一次性 code 或访问已关闭端口
+        if (callbackResultPromise) {
+          const cached = await callbackResultPromise;
+          sendHtml(res, cached.status, cached.html);
           return;
         }
 
@@ -366,12 +390,13 @@ async function startOAuthFlow(options = {}) {
         if (errParam) {
           authState.status = 'error';
           authState.error = `Google 拒绝授权: ${errParam}`;
-          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
-          res.end(
+          sendHtml(
+            res,
+            400,
             '<body style="background:#000;color:#f87171;font-family:sans-serif;padding:32px;text-align:center">' +
               '<h2>授权已取消</h2><p style="color:#8b8b94">可关闭此页面并返回 Antigravity。</p></body>'
           );
-          stopPendingOAuthServer();
+          stopPendingOAuthServer(server);
           notifyStateChanged();
           return;
         }
@@ -379,108 +404,139 @@ async function startOAuthFlow(options = {}) {
         if (!code || retState !== state) {
           authState.status = 'error';
           authState.error = 'OAuth 回调校验失败（state 不匹配）';
-          res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
-          res.end(
+          sendHtml(
+            res,
+            400,
             '<body style="background:#000;color:#f87171;font-family:sans-serif;padding:32px;text-align:center">' +
               '<h2>回调校验失败</h2><p style="color:#8b8b94">请关闭页面后重新发起登录。</p></body>'
           );
-          stopPendingOAuthServer();
+          stopPendingOAuthServer(server);
           notifyStateChanged();
           return;
         }
 
-        const addr = server.address();
-        const redirectUri = `http://127.0.0.1:${addr.port}/callback`;
+        const liveAddr = server.address();
+        const redirectUri =
+          boundRedirectUri ||
+          (liveAddr && typeof liveAddr === 'object' && liveAddr.port
+            ? `http://127.0.0.1:${liveAddr.port}/callback`
+            : '') ||
+          (req.headers.host ? `http://${req.headers.host}/callback` : '');
 
-        const form = new URLSearchParams({
-          code,
-          client_id: oauthClientId,
-          redirect_uri: redirectUri,
-          grant_type: 'authorization_code',
-          code_verifier: codeVerifier,
-        });
-        if (oauthClientSecret) {
-          form.set('client_secret', oauthClientSecret);
-        }
+        callbackResultPromise = (async () => {
+          try {
+            if (!redirectUri) {
+              throw new Error('本地 OAuth 回调地址不可用，请关闭页面后重新发起登录。');
+            }
 
-        const tokenRes = await proxyFetch(OAUTH_TOKEN_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: form.toString(),
-        });
-        const tokenJson = await tokenRes.json();
+            const form = new URLSearchParams({
+              code,
+              client_id: oauthClientId,
+              redirect_uri: redirectUri,
+              grant_type: 'authorization_code',
+              code_verifier: codeVerifier,
+            });
+            if (oauthClientSecret) {
+              form.set('client_secret', oauthClientSecret);
+            }
 
-        if (!tokenRes.ok || !tokenJson.access_token) {
-          throw new Error(tokenJson.error_description || tokenJson.error || '换取访问令牌失败');
-        }
+            const tokenRes = await proxyFetch(OAUTH_TOKEN_URL, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+              body: form.toString(),
+            });
+            const tokenJson = await tokenRes.json();
 
-        const grantedScope = String(tokenJson.scope || '').trim();
-        const grantedList = grantedScope ? grantedScope.split(/\s+/) : [];
-        if (grantedList.length > 0 && !grantedList.includes('https://www.googleapis.com/auth/colaboratory')) {
-          throw new Error(
-            '未授予 Colab API 权限范围（auth/colaboratory）。请先在 Google Cloud「数据访问 (Scopes)」中添加 https://www.googleapis.com/auth/colaboratory，重新登录并在网页授权页勾选 Colaboratory 权限复选框。'
-          );
-        }
+            if (!tokenRes.ok || !tokenJson.access_token) {
+              throw new Error(tokenJson.error_description || tokenJson.error || '换取访问令牌失败');
+            }
 
-        // 若全局尚未配置默认 OAuth 凭证，首次通过独立 JSON 授权成功后同步写入默认配置，方便后续复用
-        if (saveCustomOAuth && !cfg.client_id) {
-          saveConfig({
-            client_id: oauthClientId,
-            client_secret: oauthClientSecret,
-            ...(oauthQuotaProjectId && !cfg.quota_project_id ? { quota_project_id: oauthQuotaProjectId } : {}),
-          });
-        }
+            const grantedScope = String(tokenJson.scope || '').trim();
+            const grantedList = grantedScope ? grantedScope.split(/\s+/) : [];
+            if (grantedList.length > 0 && !grantedList.includes('https://www.googleapis.com/auth/colaboratory')) {
+              throw new Error(
+                '未授予 Colab API 权限范围（auth/colaboratory）。请先在 Google Cloud「数据访问 (Scopes)」中添加 https://www.googleapis.com/auth/colaboratory，重新登录并在网页授权页勾选 Colaboratory 权限复选框。'
+              );
+            }
 
-        const email = (await fetchGoogleUserEmail(tokenJson.access_token, tokenJson.id_token)) || loginHint.toLowerCase();
-        const accountId = email || `account-${Date.now()}`;
-        const accPayload = {
-          id: accountId,
-          email,
-          ...(customLabel ? { label: customLabel } : {}),
-          access_token: tokenJson.access_token,
-          refresh_token: tokenJson.refresh_token || '',
-          token_type: tokenJson.token_type || 'Bearer',
-          scope: grantedScope || OAUTH_SCOPE,
-          expiry_date: Date.now() + Number(tokenJson.expires_in || 3600) * 1000 - 60_000,
-        };
-        if (saveCustomOAuth) {
-          accPayload.client_id = oauthClientId;
-          accPayload.client_secret = oauthClientSecret;
-          if (oauthQuotaProjectId) accPayload.quota_project_id = oauthQuotaProjectId;
-        } else if (clearCustomOAuth) {
-          accPayload.client_id = '';
-          accPayload.client_secret = '';
-          if (options.quota_project_id !== undefined) accPayload.quota_project_id = oauthQuotaProjectId;
-        } else if (oauthQuotaProjectId) {
-          accPayload.quota_project_id = oauthQuotaProjectId;
-        }
+            // 若全局尚未配置默认 OAuth 凭证，首次通过独立 JSON 授权成功后同步写入默认配置，方便后续复用
+            if (saveCustomOAuth && !cfg.client_id) {
+              saveConfig({
+                client_id: oauthClientId,
+                client_secret: oauthClientSecret,
+                ...(oauthQuotaProjectId && !cfg.quota_project_id ? { quota_project_id: oauthQuotaProjectId } : {}),
+              });
+            }
 
-        const savedAcc = upsertAccount(accPayload, { setActive: true });
-        const rt = getAccountRuntime(savedAcc.id);
-        rt.lastPermOrAuthError = false;
+            const email = (await fetchGoogleUserEmail(tokenJson.access_token, tokenJson.id_token)) || loginHint.toLowerCase();
+            const accountId = email || `account-${Date.now()}`;
+            const accPayload = {
+              id: accountId,
+              email,
+              ...(customLabel ? { label: customLabel } : {}),
+              access_token: tokenJson.access_token,
+              refresh_token: tokenJson.refresh_token || '',
+              token_type: tokenJson.token_type || 'Bearer',
+              scope: grantedScope || OAUTH_SCOPE,
+              expiry_date: Date.now() + Number(tokenJson.expires_in || 3600) * 1000 - 60_000,
+            };
+            if (saveCustomOAuth) {
+              accPayload.client_id = oauthClientId;
+              accPayload.client_secret = oauthClientSecret;
+              if (oauthQuotaProjectId) accPayload.quota_project_id = oauthQuotaProjectId;
+            } else if (clearCustomOAuth) {
+              accPayload.client_id = '';
+              accPayload.client_secret = '';
+              if (options.quota_project_id !== undefined) accPayload.quota_project_id = oauthQuotaProjectId;
+            } else if (oauthQuotaProjectId) {
+              accPayload.quota_project_id = oauthQuotaProjectId;
+            }
 
-        authState.status = 'idle';
-        authState.error = '';
-        authState.authUrl = '';
+            const savedAcc = upsertAccount(accPayload, { setActive: true });
+            const rt = getAccountRuntime(savedAcc.id);
+            rt.lastPermOrAuthError = false;
 
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(
-          '<body style="background:#000;color:#f4f4f6;font-family:sans-serif;padding:40px;text-align:center">' +
-            `<h2 style="color:#34d399;margin-bottom:8px">Google Colab 授权成功</h2>` +
-            `<p style="color:#d4d4d8;margin-bottom:6px">${escapeHtml(email || savedAcc.label)}</p>` +
-            '<p style="color:#8b8b94">现在可以关闭此标签页，返回 Antigravity 插件面板。</p></body>'
-        );
-        stopPendingOAuthServer();
-        notifyStateChanged();
-        getOverviewPayload({ manual: true, accountId: savedAcc.id }).catch(() => {});
+            authState.status = 'idle';
+            authState.error = '';
+            authState.authUrl = '';
+
+            logSidecar('info', 'oauth', `account authorized: ${savedAcc.label} (${savedAcc.email || savedAcc.id})`);
+            notifyStateChanged();
+            getOverviewPayload({ manual: true, accountId: savedAcc.id }).catch(() => {});
+
+            return {
+              status: 200,
+              html:
+                '<body style="background:#000;color:#f4f4f6;font-family:sans-serif;padding:40px;text-align:center">' +
+                '<h2 style="color:#34d399;margin-bottom:8px">Google Colab 授权成功</h2>' +
+                `<p style="color:#d4d4d8;margin-bottom:6px">${escapeHtml(email || savedAcc.label)}</p>` +
+                '<p style="color:#8b8b94">现在可以关闭此标签页，返回 Antigravity 插件面板。</p></body>',
+            };
+          } catch (e) {
+            authState.status = 'error';
+            authState.error = String(e?.message || e);
+            logSidecar('error', 'oauth', `authorization callback failed: ${authState.error}`);
+            notifyStateChanged();
+            return {
+              status: 500,
+              html: `<body style="background:#000;color:#f87171;font-family:sans-serif;padding:32px">授权失败: ${escapeHtml(authState.error)}</body>`,
+            };
+          }
+        })();
+
+        const result = await callbackResultPromise;
+        sendHtml(res, result.status, result.html);
+        setTimeout(() => stopPendingOAuthServer(server), 400).unref();
       } catch (e) {
         authState.status = 'error';
-        authState.error = String(e.message || e);
-        res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(
+        authState.error = String(e?.message || e);
+        logSidecar('error', 'oauth', `callback server error: ${authState.error}`);
+        sendHtml(
+          res,
+          500,
           `<body style="background:#000;color:#f87171;font-family:sans-serif;padding:32px">授权失败: ${escapeHtml(authState.error)}</body>`
         );
-        stopPendingOAuthServer();
+        stopPendingOAuthServer(server);
         notifyStateChanged();
       }
     });
@@ -493,10 +549,18 @@ async function startOAuthFlow(options = {}) {
 
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
-      const redirectUri = `http://127.0.0.1:${addr.port}/callback`;
+      if (!addr || typeof addr !== 'object' || !addr.port) {
+        const msg = '本地 OAuth 回调端口监听失败，请重试。';
+        authState.status = 'error';
+        authState.error = msg;
+        stopPendingOAuthServer(server);
+        reject(new Error(msg));
+        return;
+      }
+      boundRedirectUri = `http://127.0.0.1:${addr.port}/callback`;
       const params = new URLSearchParams({
         client_id: oauthClientId,
-        redirect_uri: redirectUri,
+        redirect_uri: boundRedirectUri,
         response_type: 'code',
         scope: OAUTH_SCOPE,
         access_type: 'offline',
@@ -518,7 +582,7 @@ async function startOAuthFlow(options = {}) {
 
       setTimeout(() => {
         if (authState.server === server) {
-          stopPendingOAuthServer();
+          stopPendingOAuthServer(server);
           if (authState.status === 'pending') {
             authState.status = 'idle';
             authState.authUrl = '';
