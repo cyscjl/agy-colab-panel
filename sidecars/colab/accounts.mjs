@@ -87,6 +87,8 @@ export function normalizeAccountEntry(raw = {}) {
     token_type: String(raw.token_type || 'Bearer'),
     scope: String(raw.scope || ''),
     expiry_date: Number(raw.expiry_date || 0),
+    client_id: String(raw.client_id || '').trim(),
+    client_secret: String(raw.client_secret || '').trim(),
     quota_project_id: String(raw.quota_project_id || '').trim(),
     added_at: String(raw.added_at || new Date().toISOString()),
   };
@@ -247,6 +249,8 @@ export function createAccountStore({ accountsPath, tokenPath, defaultScope = '' 
         label: entry.label ? String(entry.label).trim() : prev.label || norm.label,
         aliases: entry.aliases !== undefined ? norm.aliases : prev.aliases || [],
         refresh_token: norm.refresh_token || prev.refresh_token || '',
+        client_id: entry.client_id !== undefined ? norm.client_id : prev.client_id || '',
+        client_secret: entry.client_secret !== undefined ? norm.client_secret : prev.client_secret || '',
         quota_project_id: entry.quota_project_id !== undefined ? norm.quota_project_id : prev.quota_project_id,
         added_at: prev.added_at || norm.added_at,
       });
@@ -343,6 +347,18 @@ export function createAccountStore({ accountsPath, tokenPath, defaultScope = '' 
     } catch {}
   }
 
+  function clearGlobalBoundTokens() {
+    const store = loadAccountsStore();
+    const clearedIds = [];
+    store.accounts = store.accounts.map((a) => {
+      if (a.client_id) return a;
+      clearedIds.push(a.id);
+      return normalizeAccountEntry({ ...a, access_token: '', refresh_token: '', expiry_date: 0 });
+    });
+    saveAccountsStore(store);
+    return clearedIds;
+  }
+
   function setActiveAccount(accountHint) {
     const store = loadAccountsStore();
     const target = resolveAccount(accountHint, store);
@@ -365,6 +381,7 @@ export function createAccountStore({ accountsPath, tokenPath, defaultScope = '' 
     clearAccountTokens,
     removeAccount,
     clearAllTokens,
+    clearGlobalBoundTokens,
     setActiveAccount,
     getActiveAccount,
   };

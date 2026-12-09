@@ -446,90 +446,295 @@
       color: var(--ag-amber-text);
     }
 
-    /* 多账号切换栏与管理列表 */
-    .account-switcher {
+    /* 多账号卡片列表（纵向展示，对齐原生视觉）与添加账号抽屉 */
+    .acc-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+    .acc-card {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      border-radius: var(--radius-lg);
+      background: var(--ag-surface);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 85%, transparent);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+    .acc-card:not(.active) {
+      cursor: pointer;
+    }
+    .acc-card:not(.active):hover {
+      border-color: color-mix(in srgb, var(--ag-fg) 20%, transparent);
+      background: color-mix(in srgb, var(--ag-fg) 3.6%, transparent);
+    }
+    .acc-card.active {
+      border-color: rgba(59, 130, 246, 0.45);
+      box-shadow: inset 0 0 0 1px rgba(59, 130, 246, 0.1);
+    }
+    .acc-card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+    .acc-head-left {
       display: flex;
       align-items: center;
-      flex-wrap: wrap;
-      gap: 5px;
-      padding: 7px 12px;
-      border-bottom: 1px solid color-mix(in srgb, var(--ag-border) 70%, transparent);
+      gap: 9px;
+      min-width: 0;
+      flex: 1;
     }
-    .account-pill {
-      appearance: none;
+    .acc-avatar {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      flex-shrink: 0;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      height: 23px;
-      max-width: 100%;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 650;
+      letter-spacing: 0.01em;
+      background: color-mix(in srgb, var(--ag-fg) 9%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-fg) 14%, transparent);
+      color: var(--ag-fg);
+      user-select: none;
+    }
+    .acc-card.active .acc-avatar {
+      background: rgba(59, 130, 246, 0.16);
+      border-color: rgba(59, 130, 246, 0.32);
+      color: #60a5fa;
+    }
+    .acc-ident {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
       min-width: 0;
-      padding: 0 8px;
+      flex: 1;
+    }
+    .acc-title-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .acc-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ag-fg);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 100%;
+    }
+    .acc-current-tag {
+      display: inline-flex;
+      align-items: center;
+      height: 18px;
+      padding: 0 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 550;
+      background: rgba(59, 130, 246, 0.16);
+      border: 1px solid rgba(59, 130, 246, 0.3);
+      color: #60a5fa;
+      white-space: nowrap;
+    }
+    .acc-oauth-tag {
+      display: inline-flex;
+      align-items: center;
+      height: 17px;
+      padding: 0 5px;
+      border-radius: 4px;
+      font-size: 9.5px;
+      font-weight: 500;
+      background: color-mix(in srgb, var(--ag-fg) 6%, transparent);
+      color: var(--ag-muted);
+      white-space: nowrap;
+    }
+    .acc-email {
+      font-size: 11px;
+      color: var(--ag-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .acc-actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .acc-icon-btn {
+      appearance: none;
+      width: 24px;
+      height: 24px;
       border-radius: 6px;
       border: 1px solid transparent;
-      background: color-mix(in srgb, var(--ag-fg) 4%, transparent);
+      background: transparent;
+      color: var(--ag-muted);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      transition: background 120ms ease, color 120ms ease;
+    }
+    .acc-icon-btn:hover:not(:disabled) {
+      background: var(--ag-surface-hover);
+      color: var(--ag-fg);
+    }
+    .acc-icon-btn.danger:hover:not(:disabled) {
+      background: var(--ag-red-soft);
+      color: var(--ag-red-text);
+    }
+    .acc-icon-btn:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    .acc-icon-btn svg {
+      width: 13px;
+      height: 13px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.85;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .acc-icon-btn.spinning svg {
+      animation: spin 0.85s linear infinite;
+    }
+    .acc-metrics {
+      border-radius: var(--radius-md);
+      background: color-mix(in srgb, var(--ag-bg) 48%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 62%, transparent);
+      padding: 8px 10px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 12px;
+      font-variant-numeric: tabular-nums;
+      min-width: 0;
+    }
+    .acc-metric-col {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .acc-metric-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+    .acc-metric-label {
+      font-size: 10.5px;
+      color: var(--ag-muted);
+      white-space: nowrap;
+    }
+    .acc-metric-val {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ag-fg);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .acc-metric-val.warn { color: var(--ag-amber-text); }
+    .acc-metric-val.ok { color: var(--ag-green-text); }
+    .acc-metric-val.muted { color: var(--ag-muted); font-weight: 500; font-size: 11px; }
+    .acc-bar-track {
+      height: 2.5px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--ag-fg) 10%, transparent);
+      overflow: hidden;
+    }
+    .acc-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--ag-accent);
+      transition: width 220ms ease;
+    }
+    .acc-bar-fill.ok { background: var(--ag-green); }
+    .acc-bar-fill.warn { background: var(--ag-amber); }
+    .acc-bar-fill.muted { background: color-mix(in srgb, var(--ag-fg) 20%, transparent); }
+    .acc-card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+      font-size: 10.5px;
+      color: var(--ag-muted);
+      opacity: 0.85;
+    }
+    .acc-rename-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .acc-rename-row .input {
+      height: 26px;
+      padding: 0 8px;
+      font-size: 11.5px;
+    }
+
+    /* 添加账号 / 独立 OAuth 抽屉 */
+    .seg-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 4px;
+      padding: 3px;
+      border-radius: var(--radius-sm);
+      background: color-mix(in srgb, var(--ag-bg) 52%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 75%, transparent);
+    }
+    .seg-tab {
+      appearance: none;
+      height: 26px;
+      padding: 0 8px;
+      border: 1px solid transparent;
+      border-radius: 5px;
+      background: transparent;
       color: var(--ag-muted);
       font: inherit;
       font-size: 11px;
       font-weight: 500;
       cursor: pointer;
-      transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
-    }
-    .account-pill > span:first-child {
+      white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      white-space: nowrap;
-      min-width: 0;
+      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
     }
-    .account-pill:hover {
-      background: var(--ag-surface-hover);
+    .seg-tab:hover:not(:disabled) {
       color: var(--ag-fg);
     }
-    .account-pill.active {
-      border-color: color-mix(in srgb, var(--ag-fg) 22%, transparent);
-      background: color-mix(in srgb, var(--ag-fg) 10%, transparent);
+    .seg-tab.active {
+      background: var(--ag-surface-strong);
+      border-color: color-mix(in srgb, var(--ag-fg) 16%, transparent);
       color: var(--ag-fg);
       font-weight: 550;
     }
-    .account-pill .pill-cu {
-      font-variant-numeric: tabular-nums;
-      opacity: 0.85;
+    .seg-tab:disabled {
+      opacity: 0.42;
+      cursor: default;
     }
-    .account-pill .pill-rt {
-      font-size: 10px;
-      padding: 1px 4px;
-      border-radius: 4px;
-      background: var(--ag-green-soft);
-      color: var(--ag-green-text);
-    }
-    .account-add-btn {
-      appearance: none;
-      display: inline-flex;
+    .file-pick-row {
+      display: flex;
       align-items: center;
-      justify-content: center;
-      height: 23px;
-      padding: 0 8px;
-      border-radius: 6px;
-      border: 1px dashed color-mix(in srgb, var(--ag-border) 95%, transparent);
-      background: transparent;
-      color: var(--ag-muted);
-      font: inherit;
-      font-size: 11px;
-      cursor: pointer;
-      transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-    }
-    .account-add-btn:hover {
-      background: var(--ag-surface-hover);
-      color: var(--ag-fg);
-      border-color: color-mix(in srgb, var(--ag-fg) 30%, transparent);
-    }
-    .account-sub-email {
-      font-size: 11px;
-      color: var(--ag-muted);
-      font-weight: 400;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
     }
     .account-manage-list {
       display: flex;
@@ -559,6 +764,7 @@
       display: flex;
       align-items: center;
       gap: 5px;
+      flex-wrap: wrap;
     }
     .account-manage-sub {
       font-size: 10.5px;
@@ -1176,6 +1382,12 @@
       .meter-grid {
         grid-template-columns: 1fr;
       }
+      .acc-metrics {
+        grid-template-columns: 1fr;
+      }
+      .seg-tabs {
+        grid-template-columns: 1fr;
+      }
       .account-manage-row {
         flex-direction: column;
         align-items: stretch;
@@ -1212,37 +1424,87 @@
     <div class="banner warn" id="overviewEmbedHint" hidden></div>
     <div class="banner err" id="errorBanner" hidden></div>
 
-    <!-- 核心 Hero 余额与开关面板 -->
-    <section class="surface" id="heroCard">
-      <div class="account-switcher" id="accountSwitcher" hidden></div>
-      <div class="row" id="authPendingBar" hidden style="padding:6px 12px;border-bottom:1px solid color-mix(in srgb, var(--ag-border) 75%, transparent);font-size:11px;">
-        <span class="muted">正在等待新账号浏览器授权...</span>
-        <button type="button" class="btn btn-sm" id="copyPendingAuthUrlBtn">复制授权链接</button>
-      </div>
-      <div class="hero-main" id="heroAuthBody" hidden>
-        <div class="hero-top">
-          <div class="hero-top-meta">
-            <span class="eyebrow">可用计算单元</span>
-            <span class="account-sub-email" id="activeAccountEmail"></span>
-          </div>
-          <span class="tier-badge" id="tierBadge">PRO</span>
+    <!-- 授权等待横幅（支持复制链接与取消授权） -->
+    <div class="surface drawer" id="authPendingBar" hidden style="padding:9px 12px;gap:6px;">
+      <div class="row">
+        <span class="muted">正在等待浏览器完成 Google OAuth 授权...</span>
+        <div class="row-actions">
+          <button type="button" class="btn btn-sm" id="copyPendingAuthUrlBtn">复制链接</button>
+          <button type="button" class="btn btn-sm btn-danger" id="cancelAuthBtn">取消授权</button>
         </div>
-        <div class="hero-metric-row">
-          <div class="hero-value" id="cuHeroValue">
-            <span class="hero-number" id="cuNumber">--</span>
-            <span class="hero-unit" id="cuUnit">CU</span>
+      </div>
+    </div>
+
+    <!-- 多账号卡片列表（对齐图二风格：展示全部账号、当前使用与各自算力状态） -->
+    <section class="section" id="accountsSection" hidden>
+      <div class="section-head">
+        <span class="section-title">Google 账号 <span class="count-tag" id="mainAccountsCountTag">0</span></span>
+        <button type="button" class="btn btn-sm" id="openAddAccountBtn">+ 添加账号</button>
+      </div>
+
+      <!-- 添加账号 / 独立 OAuth 凭证配置抽屉（点击加号先选凭证，不直接硬跳） -->
+      <div class="surface drawer" id="addAccountDrawer" hidden>
+        <div class="row">
+          <span class="section-title" id="addAccountTitle">添加 Google 账号</span>
+          <button type="button" class="btn btn-sm btn-ghost" id="closeAddAccountBtn">取消</button>
+        </div>
+
+        <div class="seg-tabs" role="tablist">
+          <button type="button" class="seg-tab active" id="oauthModeCustomTab" data-oauth-mode="custom">独立 client_secret.json</button>
+          <button type="button" class="seg-tab" id="oauthModeSharedTab" data-oauth-mode="shared">复用默认 OAuth</button>
+        </div>
+
+        <div class="banner err" id="addAccountError" hidden></div>
+
+        <div class="field">
+          <label class="field-label" for="addAccountLabelInput">账号别名（可选）</label>
+          <input class="input" id="addAccountLabelInput" type="text" placeholder="如 主号 / 学术号，留空默认使用邮箱前缀" autocomplete="off" />
+        </div>
+
+        <div id="addAccountCustomFields" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="step-links">
+            <a class="step-chip" href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" data-external-url="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com">1. 启用 API</a>
+            <a class="step-chip" href="https://console.cloud.google.com/auth/audience" data-external-url="https://console.cloud.google.com/auth/audience">2. 测试用户</a>
+            <a class="step-chip" href="https://console.cloud.google.com/auth/scopes" data-external-url="https://console.cloud.google.com/auth/scopes">3. 权限范围</a>
+            <a class="step-chip" href="https://console.cloud.google.com/apis/credentials/oauthclient" data-external-url="https://console.cloud.google.com/apis/credentials/oauthclient">4. 桌面凭证</a>
           </div>
-          <span class="hero-sub" id="cuSubText"></span>
+          <div class="field">
+            <div class="file-pick-row">
+              <label class="field-label" for="addAccountSecretInput">独立 OAuth JSON（client_secret.json）</label>
+              <button type="button" class="btn btn-sm" id="pickAccountSecretBtn">导入 .json 文件</button>
+              <input type="file" id="addAccountSecretFile" accept=".json,application/json" hidden />
+            </div>
+            <textarea class="textarea" id="addAccountSecretInput" placeholder="粘贴该账号独立的桌面端 client_secret.json 全文（每个 Google 账号可绑定各自的 GCP 项目凭证）"></textarea>
+          </div>
+          <div class="field">
+            <label class="field-label" for="addAccountProjectInput">Quota Project ID（可选）</label>
+            <input class="input" id="addAccountProjectInput" type="text" placeholder="留空则自动使用 JSON 中的 project_id" autocomplete="off" />
+          </div>
+        </div>
+
+        <div class="muted" id="addAccountSharedHint" hidden style="font-size:11px;line-height:1.45;"></div>
+
+        <div class="row" style="justify-content:flex-end;">
+          <button type="button" class="btn btn-sm" id="cancelAddAccountBtn">取消</button>
+          <button type="button" class="btn btn-sm btn-primary" id="submitAddAccountBtn">开始浏览器授权</button>
         </div>
       </div>
 
+      <div class="acc-list" id="accountsCardList"></div>
+    </section>
+
+    <!-- 未登录引导与快捷开关条 -->
+    <section class="surface" id="heroCard">
       <div class="drawer" id="heroGuestBody" hidden>
-        <div class="muted" id="guestDesc">请先配置 OAuth 凭证并登录 Google 账号以连接 Colab。</div>
-        <button type="button" class="btn btn-primary btn-full" id="loginBtn" disabled>使用 Google 账号登录</button>
-        <button type="button" class="btn btn-full" id="guestConfigBtn" hidden>前往配置 OAuth 凭证</button>
+        <div class="muted" id="guestDesc">请先导入 client_secret.json 并登录 Google 账号以连接 Colab。</div>
+        <button type="button" class="btn btn-primary btn-full" id="loginBtn">添加 / 登录 Google 账号</button>
+        <button type="button" class="btn btn-full" id="guestConfigBtn" hidden>导入 OAuth 凭证并登录</button>
         <div class="row" id="authUrlRow" hidden>
           <span class="muted">浏览器未自动弹出？</span>
-          <button type="button" class="btn btn-sm" id="copyAuthUrlBtn">复制授权链接</button>
+          <div class="row-actions">
+            <button type="button" class="btn btn-sm" id="copyAuthUrlBtn">复制授权链接</button>
+            <button type="button" class="btn btn-sm btn-danger" id="cancelGuestAuthBtn">取消</button>
+          </div>
         </div>
       </div>
 
@@ -1471,22 +1733,36 @@
         updateNotes: document.getElementById('updateNotes'),
         mcpStatusTag: document.getElementById('mcpStatusTag'),
         keepAliveStatsText: document.getElementById('keepAliveStatsText'),
-        heroAuthBody: document.getElementById('heroAuthBody'),
+        heroCard: document.getElementById('heroCard'),
         heroGuestBody: document.getElementById('heroGuestBody'),
         guestDesc: document.getElementById('guestDesc'),
         guestConfigBtn: document.getElementById('guestConfigBtn'),
-        accountSwitcher: document.getElementById('accountSwitcher'),
+        accountsSection: document.getElementById('accountsSection'),
+        mainAccountsCountTag: document.getElementById('mainAccountsCountTag'),
+        openAddAccountBtn: document.getElementById('openAddAccountBtn'),
+        addAccountDrawer: document.getElementById('addAccountDrawer'),
+        addAccountTitle: document.getElementById('addAccountTitle'),
+        closeAddAccountBtn: document.getElementById('closeAddAccountBtn'),
+        oauthModeCustomTab: document.getElementById('oauthModeCustomTab'),
+        oauthModeSharedTab: document.getElementById('oauthModeSharedTab'),
+        addAccountError: document.getElementById('addAccountError'),
+        addAccountLabelInput: document.getElementById('addAccountLabelInput'),
+        addAccountCustomFields: document.getElementById('addAccountCustomFields'),
+        pickAccountSecretBtn: document.getElementById('pickAccountSecretBtn'),
+        addAccountSecretFile: document.getElementById('addAccountSecretFile'),
+        addAccountSecretInput: document.getElementById('addAccountSecretInput'),
+        addAccountProjectInput: document.getElementById('addAccountProjectInput'),
+        addAccountSharedHint: document.getElementById('addAccountSharedHint'),
+        cancelAddAccountBtn: document.getElementById('cancelAddAccountBtn'),
+        submitAddAccountBtn: document.getElementById('submitAddAccountBtn'),
+        accountsCardList: document.getElementById('accountsCardList'),
         authPendingBar: document.getElementById('authPendingBar'),
         copyPendingAuthUrlBtn: document.getElementById('copyPendingAuthUrlBtn'),
-        activeAccountEmail: document.getElementById('activeAccountEmail'),
+        cancelAuthBtn: document.getElementById('cancelAuthBtn'),
+        cancelGuestAuthBtn: document.getElementById('cancelGuestAuthBtn'),
         accountsCountTag: document.getElementById('accountsCountTag'),
         accountsManageList: document.getElementById('accountsManageList'),
         addAccountBtn: document.getElementById('addAccountBtn'),
-        tierBadge: document.getElementById('tierBadge'),
-        cuHeroValue: document.getElementById('cuHeroValue'),
-        cuNumber: document.getElementById('cuNumber'),
-        cuUnit: document.getElementById('cuUnit'),
-        cuSubText: document.getElementById('cuSubText'),
         loginBtn: document.getElementById('loginBtn'),
         authUrlRow: document.getElementById('authUrlRow'),
         copyAuthUrlBtn: document.getElementById('copyAuthUrlBtn'),
@@ -1568,6 +1844,11 @@
         syncVersion: 0,
         accounts: [],
         activeAccount: null,
+        addAccountOpen: false,
+        addAccountMode: 'custom', // 'custom' | 'shared'
+        addAccountTarget: null,   // null for new account, or { id, email, label, has_custom_oauth, quota_project_id }
+        addAccountError: '',
+        renamingAccountId: '',
       };
 
       el.intervalInput.value = String(state.intervalSec);
@@ -1883,37 +2164,243 @@
         }
       }
 
-      function renderAccountSwitcher() {
+      function formatRelativeAgo(isoStr) {
+        if (!isoStr) return '待同步';
+        const ts = new Date(isoStr).getTime();
+        if (!Number.isFinite(ts)) return '待同步';
+        const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+        if (diffSec < 45) return '更新于 刚刚';
+        const mins = Math.floor(diffSec / 60);
+        if (mins < 60) return `更新于 ${mins} 分钟前`;
+        const hours = Math.floor(mins / 60);
+        if (hours < 24) return `更新于 ${hours} 小时前`;
+        const days = Math.floor(hours / 24);
+        return `更新于 ${days} 天前`;
+      }
+
+      function formatTierForAccount(acc) {
+        const raw = String(acc?.tier || acc?.subscription_tier || '').toUpperCase();
+        if (raw.includes('PRO_PLUS') || raw.includes('PRO+')) return { label: 'PRO+', tone: 'proplus' };
+        if (raw.includes('PRO')) return { label: 'PRO', tone: 'pro' };
+        if (raw.includes('FREE')) return { label: 'FREE', tone: 'free' };
+        return { label: acc?.authenticated ? 'COLAB' : '未授权', tone: 'free' };
+      }
+
+      function openAddAccountDrawer(targetAcc = null) {
+        state.showSettings = false;
+        state.addAccountOpen = true;
+        state.addAccountTarget = targetAcc ? { ...targetAcc } : null;
+        state.addAccountError = '';
+        // 添加第二个账号或目标账号本来就带独立 OAuth 时默认选择「独立 client_secret.json」；若无默认凭证也强制选独立
+        if (!state.hasClientId) {
+          state.addAccountMode = 'custom';
+        } else if (targetAcc) {
+          state.addAccountMode = targetAcc.has_custom_oauth ? 'custom' : 'shared';
+        } else {
+          state.addAccountMode = state.accounts.length > 0 ? 'custom' : 'shared';
+        }
+        el.addAccountLabelInput.value = targetAcc?.label || '';
+        el.addAccountSecretInput.value = '';
+        el.addAccountProjectInput.value = targetAcc?.quota_project_id || '';
+        renderAll();
+      }
+
+      function closeAddAccountDrawer() {
+        state.addAccountOpen = false;
+        state.addAccountTarget = null;
+        state.addAccountError = '';
+        renderAddAccountDrawer();
+      }
+
+      function renderAddAccountDrawer() {
+        el.addAccountDrawer.hidden = !state.addAccountOpen;
+        if (!state.addAccountOpen) return;
+
+        const target = state.addAccountTarget;
+        el.addAccountTitle.textContent = target
+          ? `配置 OAuth / 重新授权 · ${target.label || target.email}`
+          : '添加 Google 账号';
+
+        const canUseShared = Boolean(state.hasClientId);
+        if (!canUseShared && state.addAccountMode === 'shared') {
+          state.addAccountMode = 'custom';
+        }
+        el.oauthModeCustomTab.classList.toggle('active', state.addAccountMode === 'custom');
+        el.oauthModeSharedTab.classList.toggle('active', state.addAccountMode === 'shared');
+        el.oauthModeSharedTab.disabled = !canUseShared;
+
+        const isCustom = state.addAccountMode === 'custom';
+        el.addAccountCustomFields.hidden = !isCustom;
+        el.addAccountSharedHint.hidden = isCustom;
+
+        if (!isCustom) {
+          el.addAccountSharedHint.textContent = target
+            ? `将使用默认 OAuth 凭证（${state.clientIdPreview || '已配置'}）为 ${target.email || target.label} 发起重新授权。`
+            : `将复用默认 OAuth 凭证（${state.clientIdPreview || '已配置'}）发起授权。请确认新账号已加入对应 GCP 项目的「测试用户」列表；若新账号有独立的 GCP 项目，请切换到左侧「独立 client_secret.json」。`;
+        } else if (target?.has_custom_oauth) {
+          el.addAccountSecretInput.placeholder = `当前已绑定独立凭证 (${target.client_id_preview || '已配置'})；留空则沿用原凭证直接重登，或粘贴新 JSON 替换`;
+        } else {
+          el.addAccountSecretInput.placeholder = '粘贴该账号独立的桌面端 client_secret.json 全文（每个 Google 账号可绑定各自的 GCP 项目凭证）';
+        }
+
+        el.addAccountError.hidden = !state.addAccountError;
+        if (state.addAccountError) el.addAccountError.textContent = state.addAccountError;
+        el.submitAddAccountBtn.disabled = state.loginState === 'pending';
+        el.submitAddAccountBtn.textContent = state.loginState === 'pending' ? '等待浏览器授权...' : '开始浏览器授权';
+      }
+
+      function renderAccountsCards() {
         const list = Array.isArray(state.accounts) ? state.accounts : [];
-        if (!state.connected || (!list.length && !state.authenticated)) {
-          el.accountSwitcher.hidden = true;
-          el.accountSwitcher.innerHTML = '';
+        const showSection = state.connected && (list.length > 0 || state.addAccountOpen);
+        el.accountsSection.hidden = !showSection;
+        if (!showSection) return;
+
+        el.mainAccountsCountTag.textContent = String(list.length);
+        el.openAddAccountBtn.disabled = state.loginState === 'pending';
+        renderAddAccountDrawer();
+
+        if (!list.length) {
+          el.accountsCardList.innerHTML = '';
           return;
         }
-        el.accountSwitcher.hidden = false;
-        const pills = list
+
+        // 将当前使用账号或按原顺序展示，每张卡片清晰呈现名称、邮箱、等级、当前使用标识与算力指标
+        el.accountsCardList.innerHTML = list
           .map((acc) => {
-            const activeCls = acc.active ? ' active' : '';
-            const bal = acc.balance != null ? `${acc.balance >= 100 ? acc.balance.toFixed(1) : acc.balance.toFixed(2)} CU` : (acc.authenticated ? '--' : '需授权');
-            const rtBadge = acc.active_runtimes > 0 ? `<span class="pill-rt">${acc.active_runtimes}台</span>` : '';
-            const tip = `${acc.email || acc.label}${acc.tier ? ` (${acc.tier})` : ''} · ${bal}`;
-            return `<button type="button" class="account-pill${activeCls}" data-switch-account="${escapeHtml(acc.id)}" title="${escapeHtml(tip)}">
-              <span>${escapeHtml(acc.label || acc.email)}</span>
-              <span class="pill-cu">${escapeHtml(bal)}</span>
-              ${rtBadge}
-            </button>`;
+            const isActive = Boolean(acc.active);
+            const liveCcu = isActive && state.ccuInfo ? state.ccuInfo : null;
+            const bal = liveCcu?.ok && liveCcu.balance != null ? Number(liveCcu.balance) : acc.balance;
+            const rate = liveCcu?.ok && liveCcu.hourly_rate != null ? Number(liveCcu.hourly_rate) : (acc.hourly_rate ?? 0);
+            const rtCount = isActive ? state.runtimes.length : Number(acc.active_runtimes || 0);
+            const firstActiveSpec = isActive && state.runtimes[0]?.runtimeSpec ? state.runtimes[0].runtimeSpec : null;
+            const liveAccel = firstActiveSpec
+              ? (String(firstActiveSpec.accelerator || 'NONE').replace(/^ACCELERATOR_TYPE_/, '') === 'NONE'
+                  ? 'CPU'
+                  : String(firstActiveSpec.accelerator || '').replace(/^ACCELERATOR_TYPE_/, ''))
+              : (acc.primary_accel || '');
+
+            const tier = isActive && (state.subscription?.tier || state.subscription?.subscriptionTier || state.subscription?.plan)
+              ? formatTier(state.subscription)
+              : formatTierForAccount(acc);
+
+            const displayName = acc.label || (acc.email ? acc.email.split('@')[0] : acc.id);
+            const initial = (displayName || 'G').trim().charAt(0).toUpperCase();
+
+            let balDisplay = '--';
+            let balCls = 'muted';
+            let balPct = 0;
+            if (!acc.authenticated || acc.needs_reauth) {
+              balDisplay = '需重新授权';
+              balCls = 'warn';
+            } else if (isActive && (liveCcu?.needs_reauth || !state.hasBalanceScope)) {
+              balDisplay = '需重登查余额';
+              balCls = 'warn';
+            } else if (bal != null) {
+              balDisplay = `${bal >= 100 ? bal.toFixed(1) : bal.toFixed(2)} CU`;
+              balCls = bal < 10 ? 'warn' : '';
+              const refCap = tier.tone === 'proplus' ? 500 : tier.tone === 'pro' ? 100 : 50;
+              balPct = Math.max(4, Math.min(100, Math.round((bal / refCap) * 100)));
+            }
+
+            let rtDisplay = '0 台 · 无消耗';
+            let rtCls = 'muted';
+            let rtBarCls = 'muted';
+            let rtBarPct = 0;
+            if (rtCount > 0) {
+              const accelPart = liveAccel ? ` (${liveAccel})` : '';
+              const ratePart = rate > 0 ? ` · ${rate.toFixed(1)}/h` : '';
+              rtDisplay = `${rtCount} 台${accelPart}${ratePart}`;
+              rtCls = 'ok';
+              rtBarCls = 'ok';
+              rtBarPct = 100;
+            } else if (rate > 0) {
+              rtDisplay = `${rate.toFixed(2)} CU/h`;
+              rtCls = '';
+              rtBarCls = '';
+              rtBarPct = 45;
+            }
+
+            const isRenaming = state.renamingAccountId === acc.id;
+            const oauthTag = acc.has_custom_oauth
+              ? `<span class="acc-oauth-tag" title="独立 OAuth Client: ${escapeHtml(acc.client_id_preview || '已绑定')}">独立 OAuth</span>`
+              : '';
+            const footRight = acc.quota_project_id
+              ? `<span title="Quota Project ID">${escapeHtml(acc.quota_project_id)}</span>`
+              : (acc.has_custom_oauth ? `<span>${escapeHtml(acc.client_id_preview)}</span>` : '<span>默认 OAuth</span>');
+
+            return `<div class="acc-card${isActive ? ' active' : ''}" data-card-account="${escapeHtml(acc.id)}">
+              <div class="acc-card-head">
+                <div class="acc-head-left">
+                  <span class="acc-avatar" aria-hidden="true">${escapeHtml(initial)}</span>
+                  <div class="acc-ident">
+                    <div class="acc-title-row">
+                      <span class="acc-name">${escapeHtml(displayName)}</span>
+                      <span class="tier-badge" data-tone="${escapeHtml(tier.tone)}">${escapeHtml(tier.label)}</span>
+                      ${isActive ? '<span class="acc-current-tag">当前使用</span>' : ''}
+                      ${oauthTag}
+                    </div>
+                    <div class="acc-email" title="${escapeHtml(acc.email || acc.id)}">${escapeHtml(acc.email || acc.id)}</div>
+                  </div>
+                </div>
+                <div class="acc-actions">
+                  ${isActive
+                    ? `<button type="button" class="acc-icon-btn${state.loading ? ' spinning' : ''}" data-acc-refresh="${escapeHtml(acc.id)}" title="刷新当前账号" ${state.loading ? 'disabled' : ''}>
+                        <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                      </button>`
+                    : `<button type="button" class="acc-icon-btn" data-acc-switch="${escapeHtml(acc.id)}" title="切换到此账号">
+                        <svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+                      </button>`
+                  }
+                  <button type="button" class="acc-icon-btn" data-acc-rename="${escapeHtml(acc.id)}" title="修改账号别名">
+                    <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  </button>
+                  <button type="button" class="acc-icon-btn" data-acc-oauth="${escapeHtml(acc.id)}" title="配置独立 OAuth / 重新授权" ${state.loginState === 'pending' ? 'disabled' : ''}>
+                    <svg viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>
+                  </button>
+                  <button type="button" class="acc-icon-btn danger" data-acc-remove="${escapeHtml(acc.id)}" title="移除此账号">
+                    <svg viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              ${isRenaming ? `
+                <div class="acc-rename-row">
+                  <input type="text" class="input" data-rename-input="${escapeHtml(acc.id)}" value="${escapeHtml(displayName)}" placeholder="输入新别名" />
+                  <button type="button" class="btn btn-sm btn-primary" data-rename-save="${escapeHtml(acc.id)}">保存</button>
+                  <button type="button" class="btn btn-sm" data-rename-cancel="1">取消</button>
+                </div>
+              ` : ''}
+
+              <div class="acc-metrics">
+                <div class="acc-metric-col">
+                  <div class="acc-metric-head">
+                    <span class="acc-metric-label">可用计算单元</span>
+                    <span class="acc-metric-val ${balCls}">${escapeHtml(balDisplay)}</span>
+                  </div>
+                  <div class="acc-bar-track"><div class="acc-bar-fill ${balCls === 'warn' ? 'warn' : bal == null ? 'muted' : ''}" style="width:${balPct}%"></div></div>
+                </div>
+                <div class="acc-metric-col">
+                  <div class="acc-metric-head">
+                    <span class="acc-metric-label">运行中实例</span>
+                    <span class="acc-metric-val ${rtCls}">${escapeHtml(rtDisplay)}</span>
+                  </div>
+                  <div class="acc-bar-track"><div class="acc-bar-fill ${rtBarCls}" style="width:${rtBarPct}%"></div></div>
+                </div>
+              </div>
+
+              <div class="acc-card-foot">
+                <span>${escapeHtml(formatRelativeAgo(acc.fetched_at))}</span>
+                ${footRight}
+              </div>
+            </div>`;
           })
           .join('');
-        const addBtn = state.hasClientId
-          ? `<button type="button" class="account-add-btn" data-action="add-account" ${state.loginState === 'pending' ? 'disabled' : ''}>${state.loginState === 'pending' ? '授权中...' : '+ 添加账号'}</button>`
-          : '';
-        el.accountSwitcher.innerHTML = pills + addBtn;
       }
 
       function renderAccountsManage() {
         const list = Array.isArray(state.accounts) ? state.accounts : [];
         el.accountsCountTag.textContent = String(list.length);
-        el.addAccountBtn.disabled = !state.hasClientId || state.loginState === 'pending';
+        el.addAccountBtn.disabled = state.loginState === 'pending';
         if (!list.length) {
           el.accountsManageList.innerHTML = '<div class="muted" style="font-size:11px;">暂未连接 Google 账号。</div>';
           return;
@@ -1921,18 +2408,19 @@
         el.accountsManageList.innerHTML = list
           .map((acc) => {
             const bal = acc.balance != null ? `${acc.balance.toFixed(2)} CU` : (acc.authenticated ? '余额待同步' : '需重新授权');
-            const meta = [acc.email || acc.id, acc.tier || '', bal, acc.active_runtimes > 0 ? `${acc.active_runtimes} 台运行中` : ''].filter(Boolean).join(' · ');
+            const oauthTag = acc.has_custom_oauth ? '独立 OAuth' : '默认 OAuth';
+            const meta = [acc.email || acc.id, acc.tier || '', bal, oauthTag, acc.active_runtimes > 0 ? `${acc.active_runtimes} 台运行中` : ''].filter(Boolean).join(' · ');
             return `<div class="account-manage-row">
               <div class="account-manage-meta">
                 <div class="account-manage-title">
                   <span>${escapeHtml(acc.label || acc.email)}</span>
-                  ${acc.active ? '<span class="count-tag ok">当前</span>' : ''}
+                  ${acc.active ? '<span class="acc-current-tag">当前使用</span>' : ''}
                 </div>
                 <div class="account-manage-sub">${escapeHtml(meta)}</div>
               </div>
               <div class="row-actions">
                 ${!acc.active ? `<button type="button" class="btn btn-sm" data-acc-switch="${escapeHtml(acc.id)}">切换</button>` : ''}
-                <button type="button" class="btn btn-sm" data-acc-reauth="${escapeHtml(acc.email || acc.id)}" ${state.loginState === 'pending' ? 'disabled' : ''}>重登</button>
+                <button type="button" class="btn btn-sm" data-acc-oauth="${escapeHtml(acc.id)}" ${state.loginState === 'pending' ? 'disabled' : ''}>OAuth / 重登</button>
                 <button type="button" class="btn btn-sm btn-danger" data-acc-remove="${escapeHtml(acc.id)}">移除</button>
               </div>
             </div>`;
@@ -1941,49 +2429,21 @@
       }
 
       function renderHeroAndSwitches() {
-        renderAccountSwitcher();
-        el.authPendingBar.hidden = !(state.authenticated && state.loginState === 'pending' && state.authUrl);
-        el.heroAuthBody.hidden = !state.authenticated;
-        el.heroGuestBody.hidden = state.authenticated || !state.connected;
+        renderAccountsCards();
+        const hasAccounts = Array.isArray(state.accounts) && state.accounts.length > 0;
+        el.authPendingBar.hidden = !(state.loginState === 'pending' && (hasAccounts || state.addAccountOpen));
+        el.heroGuestBody.hidden = hasAccounts || state.authenticated || !state.connected || state.addAccountOpen;
 
-        if (state.authenticated) {
-          el.activeAccountEmail.textContent = state.activeAccount?.email ? `(${state.activeAccount.email})` : '';
-          const tier = formatTier(state.subscription);
-          el.tierBadge.textContent = tier.label;
-          el.tierBadge.setAttribute('data-tone', tier.tone);
-
-          const ccu = state.ccuInfo;
-          if (ccu?.ok && ccu.balance != null) {
-            const bal = Number(ccu.balance);
-            const balStr = bal >= 100 ? bal.toFixed(1) : bal.toFixed(2);
-            const rate = Number(ccu.hourly_rate || 0);
-            el.cuNumber.textContent = balStr;
-            el.cuNumber.className = `hero-number${bal < 10 ? ' warn' : ''}`;
-            el.cuUnit.hidden = false;
-            const etaText = rate > 0 && bal > 0 ? `约可用 ${(bal / rate).toFixed(1)}h` : '';
-            const rateText = rate > 0 ? `${rate.toFixed(2)} CU/h` : '当前无消耗';
-            el.cuSubText.textContent = etaText ? `${rateText} · ${etaText}` : rateText;
-            el.cuHeroValue.title = `精确余额: ${bal.toFixed(2)} CU | 消耗速率: ${rate.toFixed(2)} CU/h${ccu.stale ? ' (缓存)' : ''}`;
-          } else if (ccu?.needs_reauth || !state.hasBalanceScope) {
-            el.cuNumber.textContent = '需重登查余额';
-            el.cuNumber.className = 'hero-number muted-val';
-            el.cuUnit.hidden = true;
-            el.cuSubText.textContent = '缺少 userinfo.email 权限';
-          } else {
-            el.cuNumber.textContent = '--';
-            el.cuNumber.className = 'hero-number muted-val';
-            el.cuUnit.hidden = false;
-            el.cuSubText.textContent = ccu?.error || '同步中';
-          }
-        } else if (state.connected) {
+        if (!hasAccounts && !state.authenticated && state.connected && !state.addAccountOpen) {
           el.guestDesc.textContent = state.hasClientId
-            ? 'OAuth 凭证已就绪，登录 Google 账号后即可管理 Colab 算力。'
-            : '尚未配置 OAuth 凭证，点击下方按钮导入桌面端 client_secret.json。';
+            ? '默认 OAuth 凭证已就绪，登录 Google 账号或导入独立 client_secret.json 即可连接 Colab。'
+            : '尚未配置 OAuth 凭证，点击下方按钮导入桌面端 client_secret.json 并登录。';
           el.loginBtn.hidden = !state.hasClientId;
           el.loginBtn.disabled = !state.hasClientId || state.loginState === 'pending';
-          el.loginBtn.textContent = state.loginState === 'pending' ? '等待浏览器授权...' : '使用 Google 账号登录';
-          el.guestConfigBtn.hidden = state.hasClientId;
-          el.authUrlRow.hidden = !state.authUrl;
+          el.loginBtn.textContent = state.loginState === 'pending' ? '等待浏览器授权...' : '使用默认 OAuth 登录';
+          el.guestConfigBtn.hidden = false;
+          el.guestConfigBtn.textContent = state.hasClientId ? '使用独立 client_secret.json 添加账号' : '导入 client_secret.json 并登录';
+          el.authUrlRow.hidden = !(state.loginState === 'pending' && state.authUrl);
         }
 
         // 双拨动开关条
@@ -1996,6 +2456,7 @@
         el.switchStrip.hidden = !showKeepAlive && !showEmbed;
         el.keepAliveSwitch.classList.toggle('single', showKeepAlive && !showEmbed);
         el.overviewEmbedSwitch.classList.toggle('single', !showKeepAlive && showEmbed);
+        el.heroCard.hidden = el.heroGuestBody.hidden && el.switchStrip.hidden;
 
         if (showKeepAlive) {
           el.keepAliveSwitch.disabled = state.keepAliveBusy;
@@ -2824,11 +3285,9 @@
       });
 
       el.guestConfigBtn.addEventListener('click', () => {
-        state.settingsError = '';
-        state.proxyFeedback = null;
-        state.showSettings = true;
-        renderSettings();
-        void refreshProxyStatus(true);
+        openAddAccountDrawer(null);
+        state.addAccountMode = 'custom';
+        renderAddAccountDrawer();
       });
 
       el.proxyEnabledSwitch.addEventListener('click', () => {
@@ -2985,17 +3444,99 @@
         await syncAll({ refreshOverview: true });
       });
 
-      el.accountSwitcher.addEventListener('click', async (e) => {
-        const switchBtn = e.target.closest?.('[data-switch-account]');
-        if (switchBtn) {
-          const id = switchBtn.getAttribute('data-switch-account');
-          await switchToAccount(id);
+      async function cancelPendingAuth() {
+        try {
+          await callApi('/api/auth/cancel');
+        } catch {}
+        clearTimeout(authPollTimer);
+        state.loginState = 'idle';
+        state.authUrl = '';
+        state.addAccountError = '';
+        showToast('已取消授权');
+        renderAll();
+      }
+
+      el.openAddAccountBtn.addEventListener('click', () => {
+        if (state.addAccountOpen && !state.addAccountTarget) {
+          closeAddAccountDrawer();
+        } else {
+          openAddAccountDrawer(null);
+        }
+      });
+
+      el.closeAddAccountBtn.addEventListener('click', closeAddAccountDrawer);
+      el.cancelAddAccountBtn.addEventListener('click', closeAddAccountDrawer);
+
+      el.oauthModeCustomTab.addEventListener('click', () => {
+        state.addAccountMode = 'custom';
+        state.addAccountError = '';
+        renderAddAccountDrawer();
+      });
+
+      el.oauthModeSharedTab.addEventListener('click', () => {
+        if (!state.hasClientId) return;
+        state.addAccountMode = 'shared';
+        state.addAccountError = '';
+        renderAddAccountDrawer();
+      });
+
+      el.pickAccountSecretBtn.addEventListener('click', () => {
+        el.addAccountSecretFile.value = '';
+        el.addAccountSecretFile.click();
+      });
+
+      el.addAccountSecretFile.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const text = await file.text();
+          el.addAccountSecretInput.value = text.trim();
+          state.addAccountError = '';
+          try {
+            const parsed = JSON.parse(text);
+            const sec = parsed.installed || parsed.web || parsed;
+            if (sec?.project_id && !el.addAccountProjectInput.value.trim()) {
+              el.addAccountProjectInput.value = String(sec.project_id).trim();
+            }
+          } catch {}
+          showToast(`已载入 ${file.name}`);
+        } catch (err) {
+          state.addAccountError = err.message || '读取文件失败';
+        }
+        renderAddAccountDrawer();
+      });
+
+      el.submitAddAccountBtn.addEventListener('click', async () => {
+        const target = state.addAccountTarget;
+        const label = el.addAccountLabelInput.value.trim();
+        const rawJson = el.addAccountSecretInput.value.trim();
+        const quotaProj = el.addAccountProjectInput.value.trim();
+        const mode = state.addAccountMode;
+
+        if (mode === 'custom' && !rawJson && !target?.has_custom_oauth) {
+          state.addAccountError = '请导入或粘贴该账号的 client_secret.json 全文（若共用同一 GCP 项目请切换到「复用默认 OAuth」）。';
+          renderAddAccountDrawer();
           return;
         }
-        const addBtn = e.target.closest?.('[data-action="add-account"]');
-        if (addBtn) {
-          void triggerLogin({ mode: 'add' });
+
+        state.addAccountError = '';
+        const payload = {
+          mode: 'add',
+          oauth_mode: mode,
+          ...(label ? { label } : {}),
+          ...(target?.id ? { account_id: target.id } : {}),
+          ...(target?.email ? { login_hint: target.email } : {}),
+          ...(mode === 'custom' && rawJson ? { raw_secret_json: rawJson } : {}),
+          ...(quotaProj ? { quota_project_id: quotaProj } : {}),
+        };
+        if (mode === 'custom' && !rawJson && target?.has_custom_oauth) {
+          payload.oauth_mode = 'auto';
         }
+
+        state.addAccountOpen = false;
+        state.addAccountTarget = null;
+        renderAddAccountDrawer();
+        await triggerLogin(payload);
       });
 
       el.copyPendingAuthUrlBtn.addEventListener('click', () => {
@@ -3004,9 +3545,107 @@
         }
       });
 
+      el.cancelAuthBtn.addEventListener('click', () => { void cancelPendingAuth(); });
+      el.cancelGuestAuthBtn.addEventListener('click', () => { void cancelPendingAuth(); });
+
+      el.accountsCardList.addEventListener('click', async (e) => {
+        const renameCancel = e.target.closest?.('[data-rename-cancel]');
+        if (renameCancel) {
+          state.renamingAccountId = '';
+          renderAccountsCards();
+          return;
+        }
+        const renameSave = e.target.closest?.('[data-rename-save]');
+        if (renameSave) {
+          const id = renameSave.getAttribute('data-rename-save');
+          const input = el.accountsCardList.querySelector(`[data-rename-input="${CSS.escape(id)}"]`);
+          const newLabel = input?.value?.trim() || '';
+          if (!newLabel) return;
+          try {
+            const res = await callApi('/api/accounts/label', { account_id: id, label: newLabel });
+            if (res?.ok === false) throw new Error(res.error || '修改别名失败');
+            state.renamingAccountId = '';
+            if (Array.isArray(res.accounts)) state.accounts = res.accounts;
+            if (res.active_account !== undefined) state.activeAccount = res.active_account;
+            showToast('已更新别名');
+            renderAll();
+          } catch (err) {
+            state.error = err.message || String(err);
+            renderTopbar();
+          }
+          return;
+        }
+        const refreshBtn = e.target.closest?.('[data-acc-refresh]');
+        if (refreshBtn) {
+          state.permRetryCount = 0;
+          await syncAll({ refreshOverview: true, silent: false, manual: true });
+          return;
+        }
+        const switchBtn = e.target.closest?.('[data-acc-switch]');
+        if (switchBtn) {
+          const id = switchBtn.getAttribute('data-acc-switch');
+          await switchToAccount(id);
+          return;
+        }
+        const renameBtn = e.target.closest?.('[data-acc-rename]');
+        if (renameBtn) {
+          const id = renameBtn.getAttribute('data-acc-rename');
+          state.renamingAccountId = state.renamingAccountId === id ? '' : id;
+          renderAccountsCards();
+          const inp = el.accountsCardList.querySelector(`[data-rename-input="${CSS.escape(id)}"]`);
+          inp?.focus();
+          inp?.select();
+          return;
+        }
+        const oauthBtn = e.target.closest?.('[data-acc-oauth]');
+        if (oauthBtn) {
+          const id = oauthBtn.getAttribute('data-acc-oauth');
+          const acc = state.accounts.find((a) => a.id === id) || null;
+          openAddAccountDrawer(acc);
+          return;
+        }
+        const remBtn = e.target.closest?.('[data-acc-remove]');
+        if (remBtn) {
+          const id = remBtn.getAttribute('data-acc-remove');
+          const removingActive = id && id === state.activeAccount?.id;
+          try {
+            const res = await callApi('/api/accounts/remove', { account_id: id });
+            if (res?.ok === false) throw new Error(res.error || '移除失败');
+            if (removingActive) clearActiveOverviewState();
+            showToast('已移除账号');
+            await syncAll({ refreshOverview: Boolean(removingActive), silent: true });
+          } catch (err) {
+            state.error = err.message || String(err);
+            renderTopbar();
+          }
+          return;
+        }
+        if (e.target.closest?.('button, input, a, textarea')) return;
+        const card = e.target.closest?.('[data-card-account]');
+        if (card) {
+          const id = card.getAttribute('data-card-account');
+          if (id && id !== state.activeAccount?.id) {
+            await switchToAccount(id);
+          }
+        }
+      });
+
+      el.accountsCardList.addEventListener('keydown', (e) => {
+        const inp = e.target.closest?.('[data-rename-input]');
+        if (!inp) return;
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const id = inp.getAttribute('data-rename-input');
+          el.accountsCardList.querySelector(`[data-rename-save="${CSS.escape(id)}"]`)?.click();
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          state.renamingAccountId = '';
+          renderAccountsCards();
+        }
+      });
+
       el.addAccountBtn.addEventListener('click', () => {
-        state.showSettings = false;
-        void triggerLogin({ mode: 'add' });
+        openAddAccountDrawer(null);
       });
 
       el.accountsManageList.addEventListener('click', async (e) => {
@@ -3017,11 +3656,11 @@
           await switchToAccount(id);
           return;
         }
-        const reauth = e.target.closest?.('[data-acc-reauth]');
-        if (reauth) {
-          const hint = reauth.getAttribute('data-acc-reauth');
-          state.showSettings = false;
-          void triggerLogin({ mode: 'add', login_hint: hint });
+        const oauthBtn = e.target.closest?.('[data-acc-oauth]');
+        if (oauthBtn) {
+          const id = oauthBtn.getAttribute('data-acc-oauth');
+          const acc = state.accounts.find((a) => a.id === id) || null;
+          openAddAccountDrawer(acc);
           return;
         }
         const rem = e.target.closest?.('[data-acc-remove]');

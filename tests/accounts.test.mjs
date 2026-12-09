@@ -171,3 +171,41 @@ test('multi-account upsert, switch, remove, and legacy token.json mirror sync', 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('per-account custom OAuth credentials persist and survive clearGlobalBoundTokens', () => {
+  const { dir, storeApi } = makeTempStore();
+  try {
+    storeApi.upsertAccount({
+      id: 'shared@example.com',
+      email: 'shared@example.com',
+      label: 'Shared',
+      access_token: 'tok-shared',
+      refresh_token: 'ref-shared',
+      expiry_date: Date.now() + 60_000,
+    });
+    storeApi.upsertAccount({
+      id: 'custom@example.com',
+      email: 'custom@example.com',
+      label: 'Custom',
+      client_id: 'custom-client-123.apps.googleusercontent.com',
+      client_secret: 'GOCSPX-custom',
+      quota_project_id: 'proj-custom',
+      access_token: 'tok-custom',
+      refresh_token: 'ref-custom',
+      expiry_date: Date.now() + 60_000,
+    });
+
+    const cleared = storeApi.clearGlobalBoundTokens();
+    assert.deepEqual(cleared, ['shared@example.com']);
+
+    const sharedAcc = storeApi.resolveAccount('shared@example.com');
+    const customAcc = storeApi.resolveAccount('custom@example.com');
+    assert.equal(hasUsableAccountToken(sharedAcc), false);
+    assert.equal(hasUsableAccountToken(customAcc), true);
+    assert.equal(customAcc.client_id, 'custom-client-123.apps.googleusercontent.com');
+    assert.equal(customAcc.client_secret, 'GOCSPX-custom');
+    assert.equal(customAcc.quota_project_id, 'proj-custom');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

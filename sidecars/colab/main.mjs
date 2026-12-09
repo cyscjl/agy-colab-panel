@@ -152,8 +152,10 @@ function saveConfig(partial) {
   };
   writeJsonSafe(CONFIG_PATH, next);
   if (current.client_id && next.client_id && current.client_id !== next.client_id) {
-    clearAllTokens();
-    accountRuntimeMap.clear();
+    const clearedIds = clearGlobalBoundTokens();
+    for (const id of clearedIds) {
+      accountRuntimeMap.delete(id);
+    }
   } else if (current.quota_project_id !== next.quota_project_id) {
     for (const rt of accountRuntimeMap.values()) {
       rt.lastPermOrAuthError = true;
@@ -170,9 +172,20 @@ const {
   hydrateLegacyAccountEmail,
   clearAccountTokens,
   clearAllTokens,
+  clearGlobalBoundTokens,
   setActiveAccount,
   getActiveAccount,
 } = accountStore;
+
+function getAccountOAuthConfig(acc, globalCfg = loadConfig()) {
+  const useCustom = Boolean(acc?.client_id);
+  return {
+    client_id: useCustom ? acc.client_id : globalCfg.client_id,
+    client_secret: useCustom ? (acc.client_secret || '') : globalCfg.client_secret,
+    quota_project_id: acc?.quota_project_id || globalCfg.quota_project_id || '',
+    is_custom_oauth: useCustom,
+  };
+}
 
 function removeAccount(accountHint = null) {
   const res = accountStore.removeAccount(accountHint);
@@ -253,11 +266,62 @@ async function fetchGoogleUserEmail(accessToken, idToken = '') {
 
 async function startOAuthFlow(options = {}) {
   const cfg = loadConfig();
-  if (!cfg.client_id) {
-    throw new Error('请先在设置中导入 client_secret.json（或填写 Client ID / Client Secret）。');
+  const oauthMode = String(options.oauth_mode || 'auto').trim().toLowerCase();
+  const targetAccountId = String(options.account_id || options.account || '').trim();
+  const existingAcc = targetAccountId ? resolveAccount(targetAccountId) : null;
+
+  let oauthClientId = '';
+  let oauthClientSecret = '';
+  let oauthQuotaProjectId = typeof options.quota_project_id === 'string' ? options.quota_project_id.trim() : '';
+  let saveCustomOAuth = false;
+  let clearCustomOAuth = false;
+
+  const rawSecretJson = typeof options.raw_secret_json === 'string' ? options.raw_secret_json.trim() : '';
+  if (rawSecretJson) {
+    let parsedRaw;
+    try {
+      parsedRaw = JSON.parse(rawSecretJson);
+    } catch {
+      throw new Error('client_secret.json 不是有效的 JSON，请粘贴完整文件内容。');
+    }
+    const parsedCred = parseClientSecretJson(parsedRaw);
+    if (!parsedCred || !parsedCred.client_id) {
+      throw new Error('client_secret.json 中未找到有效 client_id（请确认下载的是桌面应用 OAuth 凭证）。');
+    }
+    oauthClientId = parsedCred.client_id;
+    oauthClientSecret = parsedCred.client_secret || '';
+    if (!oauthQuotaProjectId && parsedCred.quota_project_id) {
+      oauthQuotaProjectId = parsedCred.quota_project_id;
+    }
+    saveCustomOAuth = true;
+  } else if (typeof options.client_id === 'string' && options.client_id.trim()) {
+    oauthClientId = options.client_id.trim();
+    oauthClientSecret = typeof options.client_secret === 'string' ? options.client_secret.trim() : '';
+    saveCustomOAuth = true;
+  } else if (oauthMode === 'custom') {
+    throw new Error('请先导入或粘贴该账号独立的 client_secret.json，或切换为「复用默认 OAuth 凭证」。');
+  } else if (oauthMode !== 'shared' && existingAcc?.client_id) {
+    oauthClientId = existingAcc.client_id;
+    oauthClientSecret = existingAcc.client_secret || '';
+    if (!oauthQuotaProjectId && existingAcc.quota_project_id) {
+      oauthQuotaProjectId = existingAcc.quota_project_id;
+    }
+    saveCustomOAuth = true;
+  } else {
+    oauthClientId = cfg.client_id;
+    oauthClientSecret = cfg.client_secret;
+    if (oauthMode === 'shared' && existingAcc?.client_id) {
+      clearCustomOAuth = true;
+    }
   }
 
-  const loginHint = typeof options.login_hint === 'string' ? options.login_hint.trim() : '';
+  if (!oauthClientId) {
+    throw new Error('请先导入 client_secret.json（或填写 Client ID / Client Secret）。');
+  }
+
+  const loginHint = typeof options.login_hint === 'string'
+    ? options.login_hint.trim()
+    : (existingAcc?.email || '');
   const customLabel = typeof options.label === 'string' ? options.label.trim() : '';
   const openBrowser = options.open_browser !== false;
 
@@ -292,6 +356,7 @@ async function startOAuthFlow(options = {}) {
               '<h2>授权已取消</h2><p style="color:#8b8b94">可关闭此页面并返回 Antigravity。</p></body>'
           );
           stopPendingOAuthServer();
+          notifyStateChanged();
           return;
         }
 
@@ -304,6 +369,7 @@ async function startOAuthFlow(options = {}) {
               '<h2>回调校验失败</h2><p style="color:#8b8b94">请关闭页面后重新发起登录。</p></body>'
           );
           stopPendingOAuthServer();
+          notifyStateChanged();
           return;
         }
 
@@ -312,13 +378,13 @@ async function startOAuthFlow(options = {}) {
 
         const form = new URLSearchParams({
           code,
-          client_id: cfg.client_id,
+          client_id: oauthClientId,
           redirect_uri: redirectUri,
           grant_type: 'authorization_code',
           code_verifier: codeVerifier,
         });
-        if (cfg.client_secret) {
-          form.set('client_secret', cfg.client_secret);
+        if (oauthClientSecret) {
+          form.set('client_secret', oauthClientSecret);
         }
 
         const tokenRes = await proxyFetch(OAUTH_TOKEN_URL, {
@@ -340,21 +406,40 @@ async function startOAuthFlow(options = {}) {
           );
         }
 
+        // 若全局尚未配置默认 OAuth 凭证，首次通过独立 JSON 授权成功后同步写入默认配置，方便后续复用
+        if (saveCustomOAuth && !cfg.client_id) {
+          saveConfig({
+            client_id: oauthClientId,
+            client_secret: oauthClientSecret,
+            ...(oauthQuotaProjectId && !cfg.quota_project_id ? { quota_project_id: oauthQuotaProjectId } : {}),
+          });
+        }
+
         const email = (await fetchGoogleUserEmail(tokenJson.access_token, tokenJson.id_token)) || loginHint.toLowerCase();
         const accountId = email || `account-${Date.now()}`;
-        const savedAcc = upsertAccount(
-          {
-            id: accountId,
-            email,
-            ...(customLabel ? { label: customLabel } : {}),
-            access_token: tokenJson.access_token,
-            refresh_token: tokenJson.refresh_token || '',
-            token_type: tokenJson.token_type || 'Bearer',
-            scope: grantedScope || OAUTH_SCOPE,
-            expiry_date: Date.now() + Number(tokenJson.expires_in || 3600) * 1000 - 60_000,
-          },
-          { setActive: true }
-        );
+        const accPayload = {
+          id: accountId,
+          email,
+          ...(customLabel ? { label: customLabel } : {}),
+          access_token: tokenJson.access_token,
+          refresh_token: tokenJson.refresh_token || '',
+          token_type: tokenJson.token_type || 'Bearer',
+          scope: grantedScope || OAUTH_SCOPE,
+          expiry_date: Date.now() + Number(tokenJson.expires_in || 3600) * 1000 - 60_000,
+        };
+        if (saveCustomOAuth) {
+          accPayload.client_id = oauthClientId;
+          accPayload.client_secret = oauthClientSecret;
+          if (oauthQuotaProjectId) accPayload.quota_project_id = oauthQuotaProjectId;
+        } else if (clearCustomOAuth) {
+          accPayload.client_id = '';
+          accPayload.client_secret = '';
+          if (options.quota_project_id !== undefined) accPayload.quota_project_id = oauthQuotaProjectId;
+        } else if (oauthQuotaProjectId) {
+          accPayload.quota_project_id = oauthQuotaProjectId;
+        }
+
+        const savedAcc = upsertAccount(accPayload, { setActive: true });
         const rt = getAccountRuntime(savedAcc.id);
         rt.lastPermOrAuthError = false;
 
@@ -394,7 +479,7 @@ async function startOAuthFlow(options = {}) {
       const addr = server.address();
       const redirectUri = `http://127.0.0.1:${addr.port}/callback`;
       const params = new URLSearchParams({
-        client_id: cfg.client_id,
+        client_id: oauthClientId,
         redirect_uri: redirectUri,
         response_type: 'code',
         scope: OAUTH_SCOPE,
@@ -420,6 +505,8 @@ async function startOAuthFlow(options = {}) {
           stopPendingOAuthServer();
           if (authState.status === 'pending') {
             authState.status = 'idle';
+            authState.authUrl = '';
+            notifyStateChanged();
           }
         }
       }, 5 * 60_000).unref();
@@ -481,14 +568,17 @@ async function getValidAccessToken(accountHintOrOpts = null, maybeOpts = {}) {
       if (!latest || !latest.refresh_token) return latest?.access_token || null;
       if (forceRefresh) rt.lastForcedRefreshAt = Date.now();
 
-      const cfg = loadConfig();
+      const oauthCfg = getAccountOAuthConfig(latest, loadConfig());
+      if (!oauthCfg.client_id) {
+        return notExpired ? latest.access_token : null;
+      }
       const form = new URLSearchParams({
-        client_id: cfg.client_id,
+        client_id: oauthCfg.client_id,
         refresh_token: latest.refresh_token,
         grant_type: 'refresh_token',
       });
-      if (cfg.client_secret) {
-        form.set('client_secret', cfg.client_secret);
+      if (oauthCfg.client_secret) {
+        form.set('client_secret', oauthCfg.client_secret);
       }
 
       try {
@@ -1229,6 +1319,9 @@ function buildAccountsSummary(store = loadAccountsStore()) {
     const sub = sum?.subscription || snap?.subscription || {};
     const runtimes = sum?.runtimes ?? snap?.runtimes ?? [];
     const usable = hasUsableAccountToken(acc);
+    const firstRtSpec = Array.isArray(runtimes) && runtimes.length > 0 ? runtimes[0]?.runtimeSpec || {} : null;
+    const rawAccel = firstRtSpec ? String(firstRtSpec.accelerator || 'NONE').replace(/^ACCELERATOR_TYPE_/, '') : '';
+    const primaryAccel = firstRtSpec ? (rawAccel && rawAccel !== 'NONE' ? rawAccel : 'CPU') : '';
     return {
       id: acc.id,
       email: acc.email,
@@ -1236,12 +1329,16 @@ function buildAccountsSummary(store = loadAccountsStore()) {
       active: acc.id === activeId,
       authenticated: usable,
       has_balance_scope: String(acc.scope || '').includes('userinfo.email'),
+      has_custom_oauth: Boolean(acc.client_id),
+      client_id_preview: acc.client_id ? `${acc.client_id.slice(0, 14)}...` : '',
+      quota_project_id: acc.quota_project_id || '',
       tier: formatTierCode(sub),
       subscription_tier: sub.subscriptionTier || sub.tier || sub.plan || '',
       balance: ccu?.ok && ccu.balance != null ? Number(ccu.balance) : null,
       hourly_rate: ccu?.ok && ccu.hourly_rate != null ? Number(ccu.hourly_rate) : null,
       assignments_count: ccu?.ok && ccu.assignments_count != null ? Number(ccu.assignments_count) : null,
       active_runtimes: Array.isArray(runtimes) ? runtimes.length : 0,
+      primary_accel: primaryAccel,
       needs_reauth: Boolean(sum?.needs_reauth ?? snap?.needs_reauth ?? !usable),
       error: sum?.error || '',
       fetched_at: sum?.fetched_at || snap?.fetched_at || '',
@@ -1625,6 +1722,14 @@ const apiHandlers = {
     } catch (err) {
       return { ok: false, error: err.message || String(err) };
     }
+  },
+  async 'auth.cancel'() {
+    stopPendingOAuthServer();
+    authState.status = 'idle';
+    authState.error = '';
+    authState.authUrl = '';
+    notifyStateChanged();
+    return { ok: true };
   },
   async 'auth.logout'(data = {}) {
     const rawHint = data?.account_id || data?.account || null;
@@ -2177,6 +2282,7 @@ app.api('/api/ui/prefs', async (data = {}) => await apiHandlers['ui.prefs'](data
 app.api('/api/status', async () => await apiHandlers.status());
 app.api('/api/config/save', async (data = {}) => await apiHandlers['config.save'](data));
 app.api('/api/auth/login', async (data = {}) => await apiHandlers['auth.login'](data));
+app.api('/api/auth/cancel', async () => await apiHandlers['auth.cancel']());
 app.api('/api/auth/logout', async (data = {}) => await apiHandlers['auth.logout'](data));
 app.api('/api/accounts/list', async () => await apiHandlers['accounts.list']());
 app.api('/api/accounts/switch', async (data = {}) => await apiHandlers['accounts.switch'](data));

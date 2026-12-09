@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const INJECTED_SCRIPT_VERSION = '1.12.1-multi';
+export const INJECTED_SCRIPT_VERSION = '1.13.0-multi';
 
 export function getDevToolsPortFile() {
   if (process.env.ANTIGRAVITY_CDP_PORT_FILE) return process.env.ANTIGRAVITY_CDP_PORT_FILE;
@@ -265,12 +265,22 @@ export function buildInjectedScript(origin) {
 
       .cb-err { padding: 6px 8px; border-radius: 6px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.22); color: #f87171; font-size: 11px; line-height: 1.45; word-break: break-word; }
       .cb-toast { font-size: 10px; font-weight: 500; color: #4ade80; background: rgba(52, 211, 153, 0.12); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
-      .cb-acc-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding-bottom: 4px; min-width: 0; }
-      .cb-acc-pill { appearance: none; display: inline-flex; align-items: center; gap: 4px; height: 20px; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 7px; border-radius: 6px; border: 1px solid transparent; background: color-mix(in srgb, var(--cb-fg) 4%, transparent); color: var(--cb-muted); font: inherit; font-size: 10.5px; font-weight: 500; cursor: pointer; transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
-      .cb-acc-pill:hover { background: color-mix(in srgb, var(--cb-fg) 8%, transparent); color: var(--cb-fg); }
-      .cb-acc-pill.active { border-color: color-mix(in srgb, var(--cb-fg) 22%, transparent); background: color-mix(in srgb, var(--cb-fg) 10%, transparent); color: var(--cb-fg); font-weight: 550; }
-      .cb-acc-add { appearance: none; display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 6px; border-radius: 6px; border: 1px dashed color-mix(in srgb, var(--cb-border) 85%, transparent); background: transparent; color: var(--cb-muted); font: inherit; font-size: 10.5px; cursor: pointer; }
-      .cb-acc-add:hover { color: var(--cb-fg); border-color: color-mix(in srgb, var(--cb-fg) 28%, transparent); }
+      .cb-acc-list { display: flex; flex-direction: column; gap: 5px; min-width: 0; max-width: 100%; }
+      .cb-acc-row { appearance: none; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--cb-border) 70%, transparent); background: color-mix(in srgb, var(--cb-fg) 2.5%, transparent); color: var(--cb-fg); font: inherit; cursor: pointer; transition: background 120ms ease, border-color 120ms ease; }
+      .cb-acc-row:hover { background: color-mix(in srgb, var(--cb-fg) 5.5%, transparent); border-color: color-mix(in srgb, var(--cb-fg) 18%, transparent); }
+      .cb-acc-row.active { border-color: rgba(59, 130, 246, 0.45); background: rgba(59, 130, 246, 0.06); cursor: default; }
+      .cb-acc-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; width: 100%; }
+      .cb-acc-name-wrap { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; overflow: hidden; }
+      .cb-acc-name { font-size: 11.5px; font-weight: 600; color: var(--cb-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .cb-acc-cur { font-size: 9.5px; font-weight: 550; padding: 1px 5px; border-radius: 999px; background: rgba(59, 130, 246, 0.16); border: 1px solid rgba(59, 130, 246, 0.3); color: #60a5fa; flex-shrink: 0; white-space: nowrap; }
+      .cb-acc-cu { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--cb-fg); flex-shrink: 0; white-space: nowrap; }
+      .cb-acc-cu.warn { color: #fbbf24; }
+      .cb-acc-sub { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; font-size: 10px; color: var(--cb-muted); }
+      .cb-acc-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+      .cb-seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; padding: 2px; border-radius: 6px; background: color-mix(in srgb, var(--cb-fg) 4%, transparent); border: 1px solid color-mix(in srgb, var(--cb-border) 72%, transparent); }
+      .cb-seg-btn { appearance: none; height: 22px; padding: 0 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--cb-muted); font: inherit; font-size: 10.5px; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cb-seg-btn.active { background: color-mix(in srgb, var(--cb-fg) 10%, transparent); border-color: color-mix(in srgb, var(--cb-fg) 16%, transparent); color: var(--cb-fg); font-weight: 550; }
+      .cb-seg-btn:disabled { opacity: 0.42; cursor: default; }
     \`;
 
   const STORAGE_OPEN_KEY = 'colab-overview-sec-open';
@@ -309,6 +319,9 @@ export function buildInjectedScript(origin) {
     wasQueueRunning: false,
     accounts: [],
     activeAccount: null,
+    showAddAccount: false,
+    addOauthMode: 'custom',
+    addAccountError: '',
   };
 
   let mountEl = null;
@@ -737,7 +750,45 @@ export function buildInjectedScript(origin) {
           </div>\`
         : '';
 
-      if (state.showSettings) {
+      if (state.showAddAccount) {
+        const canShared = Boolean(state.hasClientId);
+        const mode = canShared ? state.addOauthMode : 'custom';
+        bodyHtml = \`
+          <div class="cb-ov-body">
+            \${state.addAccountError ? \`<div class="cb-err">\${escapeHtml(state.addAccountError)}</div>\` : ''}
+            <div class="cb-surface">
+              <div class="cb-row">
+                <button type="button" class="cb-btn cb-btn-sm cb-btn-ghost" data-action="close-add-account" style="padding-left:2px;">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
+                  <span>返回</span>
+                </button>
+                <span class="cb-muted" style="font-size:10.5px;font-weight:500;">添加 Google 账号</span>
+              </div>
+              <div class="cb-seg">
+                <button type="button" class="cb-seg-btn \${mode === 'custom' ? 'active' : ''}" data-action="set-add-mode" data-mode="custom">独立 JSON</button>
+                <button type="button" class="cb-seg-btn \${mode === 'shared' ? 'active' : ''}" data-action="set-add-mode" data-mode="shared" \${!canShared ? 'disabled' : ''}>复用默认</button>
+              </div>
+              <input class="cb-input" data-field="add-label" type="text" placeholder="账号别名 (可选，留空用邮箱前缀)" />
+              \${mode === 'custom' ? \`
+                <div class="cb-step-links">
+                  <a class="cb-step-chip" href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" target="_blank" rel="noopener noreferrer">1.启用API</a>
+                  <a class="cb-step-chip" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">2.测试用户</a>
+                  <a class="cb-step-chip" href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener noreferrer">3.权限范围</a>
+                  <a class="cb-step-chip" href="https://console.cloud.google.com/apis/credentials/oauthclient" target="_blank" rel="noopener noreferrer">4.桌面凭证</a>
+                </div>
+                <textarea class="cb-textarea" data-field="add-secret-json" placeholder="粘贴该账号独立的 client_secret.json 全文"></textarea>
+                <input class="cb-input" data-field="add-project-id" type="text" placeholder="Quota Project ID (可选)" />
+              \` : \`
+                <div class="cb-muted" style="font-size:10.5px;line-height:1.45;">将复用默认凭证 (\${escapeHtml(state.clientIdPreview || '已配置')})；若新账号在独立 GCP 项目下，请切换左侧「独立 JSON」。</div>
+              \`}
+              <div class="cb-row" style="justify-content:flex-end;">
+                <button type="button" class="cb-btn cb-btn-sm" data-action="close-add-account">取消</button>
+                <button type="button" class="cb-btn cb-btn-sm cb-btn-primary" data-action="submit-add-account" \${state.loginState === 'pending' ? 'disabled' : ''}>\${state.loginState === 'pending' ? '授权中...' : '开始授权'}</button>
+              </div>
+            </div>
+          </div>
+        \`;
+      } else if (state.showSettings) {
         bodyHtml = \`
           <div class="cb-ov-body">
             \${errHtml}
@@ -747,8 +798,8 @@ export function buildInjectedScript(origin) {
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
                   <span>返回</span>
                 </button>
-                <span class="cb-muted" style="font-size:10.5px;">\${escapeHtml(state.hasClientId ? state.clientIdPreview : '未配置')}</span>
-                \${state.authenticated ? \`<button type="button" class="cb-btn cb-btn-sm cb-btn-danger" data-action="logout">退出</button>\` : ''}
+                <span class="cb-muted" style="font-size:10.5px;">默认 OAuth · \${escapeHtml(state.hasClientId ? state.clientIdPreview : '未配置')}</span>
+                \${state.authenticated ? \`<button type="button" class="cb-btn cb-btn-sm cb-btn-danger" data-action="logout">退出当前</button>\` : ''}
               </div>
               <div class="cb-step-links">
                 <a class="cb-step-chip" href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" target="_blank" rel="noopener noreferrer">1.启用API</a>
@@ -756,76 +807,86 @@ export function buildInjectedScript(origin) {
                 <a class="cb-step-chip" href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener noreferrer">3.权限范围</a>
                 <a class="cb-step-chip" href="https://console.cloud.google.com/apis/credentials/oauthclient" target="_blank" rel="noopener noreferrer">4.桌面凭证</a>
               </div>
-              <textarea class="cb-textarea" data-field="secret-json" placeholder="粘贴 client_secret.json 全文"></textarea>
-              <input class="cb-input" data-field="project-id" type="text" placeholder="Quota Project ID (可选)" value="\${escapeHtml(state.quotaProjectId)}" />
+              <textarea class="cb-textarea" data-field="secret-json" placeholder="粘贴默认 client_secret.json 全文"></textarea>
+              <input class="cb-input" data-field="project-id" type="text" placeholder="默认 Quota Project ID (可选)" value="\${escapeHtml(state.quotaProjectId)}" />
               <div class="cb-row" style="justify-content:flex-end;">
-                <button type="button" class="cb-btn cb-btn-primary" data-action="save-config">保存配置</button>
+                <button type="button" class="cb-btn cb-btn-primary" data-action="save-config">保存默认配置</button>
               </div>
             </div>
           </div>
         \`;
       } else {
-        let cuHeroHtml = '';
         let rateCaption = '';
-        if (state.authenticated) {
-          const ccu = state.ccuInfo;
-          if (ccu?.ok && ccu.balance != null) {
-            const bal = Number(ccu.balance);
-            const balStr = bal >= 100 ? bal.toFixed(1) : bal.toFixed(2);
-            const rate = Number(ccu.hourly_rate || 0);
-            const etaPart = rate > 0 && bal > 0 ? \` · 约 \${(bal / rate).toFixed(1)}h\` : '';
-            const tip = \`剩余计算单元: \${bal.toFixed(2)} CU | 消耗速率: \${rate.toFixed(2)} CU/h\${etaPart}\${ccu.stale ? ' (缓存)' : ''}\`;
-            cuHeroHtml = \`
-              <span class="cb-cu-val" title="\${escapeHtml(tip)}">
-                <span class="cb-cu-num \${bal < 10 ? 'warn' : ''}">\${escapeHtml(balStr)}</span>
-                <span class="cb-cu-unit">CU</span>
-              </span>
-            \`;
-            rateCaption = rate > 0 ? \`\${rate.toFixed(2)} CU/h\${etaPart}\` : '';
-          } else if (ccu?.needs_reauth || !state.hasBalanceScope) {
-            cuHeroHtml = \`<span class="cb-muted" title="请退出后重新登录即可显示精确剩余 CU 余额">需重登查余额</span>\`;
-          } else if (ccu?.error) {
-            cuHeroHtml = \`<span class="cb-muted" title="\${escapeHtml(ccu.error)}">余额未返回</span>\`;
-          } else {
-            cuHeroHtml = \`<span class="cb-cu-val"><span class="cb-cu-num">--</span><span class="cb-cu-unit">CU</span></span>\`;
-          }
+        if (state.authenticated && state.ccuInfo?.ok && Number(state.ccuInfo.hourly_rate || 0) > 0) {
+          const bal = Number(state.ccuInfo.balance || 0);
+          const rate = Number(state.ccuInfo.hourly_rate || 0);
+          const etaPart = bal > 0 ? \` · 约 \${(bal / rate).toFixed(1)}h\` : '';
+          rateCaption = \`\${rate.toFixed(2)} CU/h\${etaPart}\`;
         }
 
-        const accBarHtml = state.accounts.length > 0
-          ? \`<div class="cb-acc-bar">\${state.accounts.map((acc) => {
-              const balStr = acc.balance != null ? (acc.balance >= 100 ? acc.balance.toFixed(0) : acc.balance.toFixed(1)) : '--';
-              const rtTag = acc.active_runtimes > 0 ? \` · \${acc.active_runtimes}台\` : '';
-              return \`<button type="button" class="cb-acc-pill \${acc.active ? 'active' : ''}" data-action="switch-account" data-account-id="\${escapeHtml(acc.id)}" title="\${escapeHtml(acc.email || acc.label)}">\${escapeHtml(acc.label || acc.email)} \${escapeHtml(balStr)}\${escapeHtml(rtTag)}</button>\`;
-            }).join('')}\${state.hasClientId ? \`<button type="button" class="cb-acc-add" data-action="add-account" title="添加 Google 账号">+</button>\` : ''}</div>\`
+        const accListHtml = state.accounts.length > 0
+          ? \`<div class="cb-acc-list">\${state.accounts.map((acc) => {
+              const isAct = Boolean(acc.active);
+              const liveBal = isAct && state.ccuInfo?.ok && state.ccuInfo.balance != null ? Number(state.ccuInfo.balance) : acc.balance;
+              const balStr = !acc.authenticated
+                ? '需授权'
+                : (liveBal != null ? \`\${liveBal >= 100 ? liveBal.toFixed(1) : liveBal.toFixed(2)} CU\` : '--');
+              const balWarn = !acc.authenticated || (liveBal != null && liveBal < 10);
+              const rtNum = isAct ? (state.runtimes?.length || 0) : Number(acc.active_runtimes || 0);
+              const accTier = isAct && (state.subscription?.tier || state.subscription?.subscriptionTier)
+                ? tier
+                : { label: acc.tier || 'COLAB', tone: acc.tier === 'PRO+' ? 'proplus' : acc.tier === 'PRO' ? 'pro' : 'free' };
+              const subRight = [
+                acc.has_custom_oauth ? '独立凭证' : '',
+                rtNum > 0 ? \`\${rtNum}台运行\` : '',
+              ].filter(Boolean).join(' · ');
+              return \`<button type="button" class="cb-acc-row \${isAct ? 'active' : ''}" data-action="switch-account" data-account-id="\${escapeHtml(acc.id)}" title="\${escapeHtml(acc.email || acc.label)}">
+                <div class="cb-acc-top">
+                  <div class="cb-acc-name-wrap">
+                    <span class="cb-dot \${isAct ? (state.queue?.running ? 'queuing' : state.authenticated ? 'online' : '') : (acc.authenticated ? 'online' : '')}"></span>
+                    <span class="cb-acc-name">\${escapeHtml(acc.label || acc.email)}</span>
+                    <span class="cb-tier" data-tone="\${escapeHtml(accTier.tone)}">\${escapeHtml(accTier.label)}</span>
+                    \${isAct ? '<span class="cb-acc-cur">当前使用</span>' : ''}
+                  </div>
+                  <span class="cb-acc-cu \${balWarn ? 'warn' : ''}">\${escapeHtml(balStr)}</span>
+                </div>
+                <div class="cb-acc-sub">
+                  <span class="cb-acc-email">\${escapeHtml(acc.email || acc.id)}</span>
+                  \${subRight ? \`<span style="flex-shrink:0;">\${escapeHtml(subRight)}</span>\` : ''}
+                </div>
+              </button>\`;
+            }).join('')}</div>\`
           : '';
 
         const heroRow = \`
           <div class="cb-hero">
-            \${accBarHtml}
-            \${(state.authenticated && state.loginState === 'pending' && state.authUrl) ? \`
-              <div class="cb-row" style="font-size:10.5px;">
-                <span class="cb-muted">等待新账号授权...</span>
-                <button type="button" class="cb-btn cb-btn-sm" data-action="copy-auth-url">复制授权链接</button>
-              </div>
-            \` : ''}
             <div class="cb-row">
               <div class="cb-left">
-                <span class="cb-dot \${state.queue?.running ? 'queuing' : state.authenticated ? 'online' : ''}"></span>
-                \${state.authenticated
-                  ? \`\${cuHeroHtml}<span class="cb-tier" data-tone="\${tier.tone}">\${escapeHtml(tier.label)}</span>\`
-                  : \`<span class="cb-muted">\${state.hasClientId ? '未登录 OAuth' : '需配置 OAuth'}</span>\`
-                }
+                <span class="cb-muted" style="font-size:10.5px;font-weight:500;">\${state.accounts.length > 0 ? \`账号 (\${state.accounts.length})\` : (state.hasClientId ? '未登录 OAuth' : '需配置 OAuth')}</span>
                 \${state.toastMsg ? \`<span class="cb-toast">\${escapeHtml(state.toastMsg)}</span>\` : ''}
               </div>
               <div style="display:flex;align-items:center;gap:2px;flex:none;">
+                <button type="button" class="cb-icon-btn" data-action="open-add-account" title="添加 Google 账号（支持独立 client_secret.json）" \${state.loginState === 'pending' ? 'disabled' : ''}>
+                  <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
                 <button type="button" class="cb-icon-btn \${state.loading ? 'spinning' : ''}" data-action="refresh" title="刷新算力与实例状态" \${state.loading || !state.authenticated ? 'disabled' : ''}>
                   <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
                 </button>
-                <button type="button" class="cb-icon-btn" data-action="toggle-settings" title="OAuth 凭证配置">
+                <button type="button" class="cb-icon-btn" data-action="toggle-settings" title="默认 OAuth 凭证配置">
                   <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 </button>
               </div>
             </div>
+            \${(state.loginState === 'pending') ? \`
+              <div class="cb-row" style="font-size:10.5px;flex-wrap:wrap;gap:4px;">
+                <span class="cb-muted">等待浏览器授权...</span>
+                <div style="display:flex;gap:4px;">
+                  \${state.authUrl ? '<button type="button" class="cb-btn cb-btn-sm" data-action="copy-auth-url">复制链接</button>' : ''}
+                  <button type="button" class="cb-btn cb-btn-sm cb-btn-danger" data-action="cancel-auth">取消</button>
+                </div>
+              </div>
+            \` : ''}
+            \${accListHtml}
             \${rateCaption ? \`<div class="cb-muted" style="font-size:10.5px;">消耗速率 \${escapeHtml(rateCaption)}</div>\` : ''}
           </div>
         \`;
@@ -1072,6 +1133,7 @@ export function buildInjectedScript(origin) {
       writeOpen(state.open);
       render();
     } else if (action === 'toggle-settings') {
+      state.showAddAccount = false;
       state.showSettings = !state.showSettings;
       render();
     } else if (action === 'refresh') {
@@ -1140,11 +1202,44 @@ export function buildInjectedScript(origin) {
           state.loading = false;
           render();
         });
-    } else if (action === 'add-account') {
+    } else if (action === 'open-add-account') {
+      state.showSettings = false;
+      state.showAddAccount = true;
+      state.addAccountError = '';
+      state.addOauthMode = state.accounts.length > 0 || !state.hasClientId ? 'custom' : 'shared';
+      render();
+    } else if (action === 'close-add-account') {
+      state.showAddAccount = false;
+      state.addAccountError = '';
+      render();
+    } else if (action === 'set-add-mode') {
+      const m = btn.getAttribute('data-mode');
+      if (m === 'shared' && !state.hasClientId) return;
+      state.addOauthMode = m === 'shared' ? 'shared' : 'custom';
+      state.addAccountError = '';
+      render();
+    } else if (action === 'submit-add-account') {
+      const mode = state.hasClientId ? state.addOauthMode : 'custom';
+      const label = mountEl.querySelector('[data-field="add-label"]')?.value?.trim() || '';
+      const rawJson = mountEl.querySelector('[data-field="add-secret-json"]')?.value?.trim() || '';
+      const projId = mountEl.querySelector('[data-field="add-project-id"]')?.value?.trim() || '';
+      if (mode === 'custom' && !rawJson) {
+        state.addAccountError = '请粘贴该账号的 client_secret.json 全文（或切换「复用默认」）。';
+        render();
+        return;
+      }
+      state.addAccountError = '';
+      state.showAddAccount = false;
       state.error = '';
       state.loginState = 'pending';
       render();
-      callHost('auth.login', { mode: 'add' })
+      callHost('auth.login', {
+        mode: 'add',
+        oauth_mode: mode,
+        ...(label ? { label } : {}),
+        ...(mode === 'custom' && rawJson ? { raw_secret_json: rawJson } : {}),
+        ...(projId ? { quota_project_id: projId } : {}),
+      })
         .then((res) => {
           if (res.ok === false) throw new Error(res.error || '登录失败');
           if (res.auth_url) state.authUrl = res.auth_url;
@@ -1157,11 +1252,22 @@ export function buildInjectedScript(origin) {
           state.error = err.message;
           render();
         });
+    } else if (action === 'cancel-auth') {
+      callHost('auth.cancel').finally(() => {
+        clearTimeout(authPollTimer);
+        state.loginState = 'idle';
+        state.authUrl = '';
+        showToast('已取消授权');
+        render();
+      });
     } else if (action === 'login') {
       state.error = '';
       state.loginState = 'pending';
       render();
-      callHost('auth.login', { login_hint: state.activeAccount?.email || '' })
+      callHost('auth.login', {
+        account_id: state.activeAccount?.id || '',
+        login_hint: state.activeAccount?.email || '',
+      })
         .then((res) => {
           if (res.ok === false) throw new Error(res.error || '登录失败');
           if (res.auth_url) state.authUrl = res.auth_url;
