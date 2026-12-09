@@ -8,7 +8,7 @@
 
 - **OAuth 2.0 (PKCE) 一次登录、多账号切换与 Token 自动续期**：
   - 安全对接 Google Colab API 与会话后端，一次授权即可获取订阅等级、精确剩余算力单元（CU）与运行中实例，Token 仅存于本机。
-  - **多账号管理与一键切换**：支持在顶部标签栏与设置页连接并一键切换多个 Google 账号（自动迁移旧版单账号 `token.json` 至 `accounts.json`），4 分钟后台保活自动错峰巡检所有已登录账号实例，抢算力队列可绑定指定账号。
+  - **多账号管理、独立 OAuth 与一键切换**：主面板以纵向账号卡片列表清晰展示全部账号与 `当前使用` 状态，支持为不同账号分别绑定独立 `client_secret.json` 或复用默认凭证（旧版 `token.json` 自动迁移至 `accounts.json`）；右侧「概览」顶部内置轻量下拉切号器与总 CU 汇总；4 分钟后台保活自动错峰巡检所有已登录账号实例，运行中实例统一跨账号展示并标明所属账号。
   - Google 签发的 OAuth 令牌与实例代理凭证均约 60 分钟失效；插件后台进程会自动用 `refresh_token` 换新令牌并在巡检时拉取最新代理凭证，避免 1 小时后因凭证过期导致监控、保活和抢算力中断（凭证轮换不会回收或重启云端实例）。
 - **双模式原生界面（互不依赖第三方插件）**：
   - **原生插件窗口（零依赖）**：通过 Antigravity 右侧栏 **+ / ⋮ → Extensions → Colab 算力面板** 直接打开，不依赖 `DevToolsActivePort` 或 `agy-powertools`。提供清晰的剩余 CU 余额与消耗预估、RAM / GPU 显存与算力进度条、机房地区、运行时长与闲置倒计时、复制实例信息及一键释放。
@@ -106,9 +106,9 @@ git clone https://github.com/cyscjl/agy-colab-panel.git "$env:USERPROFILE\.gemin
 完整版本记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### v1.4.0
-- **多 Google Colab 账号管理、切换与跨账号后台保活**（PR #2）：支持 `accounts.json` 多账号存储与旧版 `token.json` 自动迁移，顶部一键切换账号，4 分钟后台保活错峰巡检全部已登录账号；内置 MCP 新增 `colab_accounts_switch` 并为常用工具支持可选 `account` 参数。
-- **右侧「概览」面板嵌入兼容性加固**：新增多策略语义挂载锚点回退、rAF 合并 DOM 监听、HTTP/HTTPS 回环目标扩展与热升级版本校验、支持 `contenteditable` 聊天输入框并补齐 CSS 主题变量回退。
-- **工程化 CI/CD 与测试覆盖**：新增全量语法/清单校验、单元测试套件与跨平台 GitHub Actions CI / 自动发版打包工作流。
+- **多 Google Colab 账号管理、独立 OAuth 凭证与跨账号后台保活**（PR #2 及增强）：支持 `accounts.json` 多账号存储与旧版 `token.json` 自动迁移，支持按账号独立配置 `client_secret.json`，主面板升级为纵向账号卡片列表，跨账号统一展示运行中实例并标明归属，4 分钟后台保活错峰巡检全部已登录账号；内置 MCP 新增 `colab_accounts_switch` 并支持跨账号直接指定非激活账号抢算力。
+- **Antigravity 原生极简 UI 重构与性能优化**：统一暗/浅色中性视觉并适配窄屏宽度；右侧「概览」重构为「当前账号轻量下拉切换 + 多账号总 CU + 一键保活胶囊 + 跨账号实例 + 紧凑抢算力」；大幅优化侧边栏打开与概览渲染性能，消除高频回流与同步阻塞。
+- **稳定性加固与工程化 CI/CD**：修复 OAuth 回调竞态、标题栏误挂载与 Windows 原子写文件冲突；新增全量语法/清单校验、18 项单元测试与 GitHub Actions 跨平台 CI / 自动发版打包工作流。
 
 ### v1.3.0
 - **新增免 TUN 独立代理与外部智能退让**：移植零依赖 HTTP / HTTPS / SOCKS5 代理隧道引擎与 RFC 6455 WebSocket 保活隧道，覆盖 OAuth 续期、Colab API、CU 余额、实例资源监控、4 分钟内核 WebSocket 心跳与 GitHub 热更新。
