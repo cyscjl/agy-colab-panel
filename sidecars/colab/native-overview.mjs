@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const INJECTED_SCRIPT_VERSION = '1.15.0';
+export const INJECTED_SCRIPT_VERSION = '1.16.0';
 
 export function getDevToolsPortFile() {
   if (process.env.ANTIGRAVITY_CDP_PORT_FILE) return process.env.ANTIGRAVITY_CDP_PORT_FILE;
@@ -260,8 +260,19 @@ export function buildInjectedScript(origin) {
       .cb-section-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding-top: 7px; border-top: 1px solid color-mix(in srgb, var(--cb-border) 50%, transparent); font-size: 11px; color: var(--cb-muted); }
       .cb-rt-list { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 
-      .cb-queue-banner { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 7px; border-radius: 6px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.22); color: #fbbf24; font-size: 10.5px; font-variant-numeric: tabular-nums; min-width: 0; }
-      .cb-queue-banner-text { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .cb-queue { display: flex; flex-direction: column; gap: 6px; padding-top: 7px; border-top: 1px solid color-mix(in srgb, var(--cb-border) 50%, transparent); min-width: 0; max-width: 100%; }
+      .cb-select { width: 100%; min-width: 0; max-width: 100%; height: 26px; padding: 0 7px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--cb-border) 82%, transparent); background: color-mix(in srgb, var(--cb-fg) 3.5%, transparent); color: var(--cb-fg); font: inherit; font-size: 11px; outline: none; box-sizing: border-box; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: border-color 140ms ease; }
+      .cb-select:focus { border-color: color-mix(in srgb, var(--cb-fg) 30%, transparent); }
+      .cb-select option { background: var(--cb-bg); color: var(--cb-fg); }
+      .cb-queue-ctrl { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+      .cb-interval { display: inline-flex; align-items: center; gap: 4px; height: 25px; padding: 0 7px; border-radius: 6px; border: 1px solid color-mix(in srgb, var(--cb-border) 82%, transparent); background: color-mix(in srgb, var(--cb-fg) 3.5%, transparent); font-size: 11px; color: var(--cb-muted); flex: none; }
+      .cb-interval input { width: 28px; border: 0; background: transparent; color: var(--cb-fg); font: inherit; font-weight: 500; text-align: center; outline: none; font-variant-numeric: tabular-nums; }
+      .cb-interval input::-webkit-inner-spin-button, .cb-interval input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+      .cb-queue-cta { flex: 1 1 92px; min-width: 0; height: 25px; }
+      .cb-log-strip { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 7px; border-radius: 6px; background: color-mix(in srgb, var(--cb-fg) 3.5%, transparent); font-size: 10.5px; color: var(--cb-muted); font-variant-numeric: tabular-nums; }
+      .cb-log-strip[data-level=success] { background: rgba(34, 197, 94, 0.11); color: #4ade80; }
+      .cb-log-strip[data-level=warn] { background: rgba(245, 158, 11, 0.11); color: #fbbf24; }
+      .cb-log-strip[data-level=error] { background: rgba(239, 68, 68, 0.11); color: #f87171; }
 
       .cb-meter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 5px; font-variant-numeric: tabular-nums; min-width: 0; }
       .cb-meter { display: flex; flex-direction: column; gap: 4px; padding: 5px 7px; border-radius: 6px; background: color-mix(in srgb, var(--cb-fg) 3%, transparent); border: 1px solid color-mix(in srgb, var(--cb-border) 55%, transparent); min-width: 0; }
@@ -278,6 +289,7 @@ export function buildInjectedScript(origin) {
     \`;
 
   const STORAGE_OPEN_KEY = 'colab-overview-sec-open';
+  const STORAGE_SPEC_KEY = 'colab-overview-selected-spec';
   const readOpen = () => {
     try { return localStorage.getItem(STORAGE_OPEN_KEY) !== '0'; } catch { return true; }
   };
@@ -303,8 +315,11 @@ export function buildInjectedScript(origin) {
     hasBalanceScope: false,
     runtimes: [],
     allRuntimes: [],
+    specs: [],
     keepAliveEnabled: true,
     keepAliveStats: null,
+    selectedSpecKey: (() => { try { return localStorage.getItem(STORAGE_SPEC_KEY) || ''; } catch { return ''; } })(),
+    intervalSec: 30,
     queue: { running: false, attempts: 0, status_text: '空闲', logs: [] },
     wasQueueRunning: false,
     accounts: [],
@@ -319,10 +334,15 @@ export function buildInjectedScript(origin) {
   let lastFocusSyncAt = 0;
   let switchReqSeq = 0;
 
+  function specKey(s) {
+    return \`\${s.variant}|\${s.accelerator}|\${s.shape}\`;
+  }
+
   function clearActiveOverviewState() {
     state.subscription = {};
     state.ccuInfo = null;
     state.runtimes = [];
+    state.specs = [];
     state.needsReauth = false;
     state.permPending = false;
     state.error = '';
@@ -352,8 +372,17 @@ export function buildInjectedScript(origin) {
     state.ccuInfo = ov.ccu_info || null;
     state.runtimes = ov.runtimes || [];
     if (Array.isArray(ov.all_runtimes)) state.allRuntimes = ov.all_runtimes;
+    state.specs = ov.specs || [];
     state.needsReauth = Boolean(ov.needs_reauth);
     state.permPending = Boolean(ov.perm_pending);
+    const sorted = [...state.specs].sort((a, b) => (a.eligible === b.eligible ? 0 : a.eligible ? -1 : 1));
+    if (!state.selectedSpecKey || !sorted.some((s) => specKey(s) === state.selectedSpecKey && s.eligible)) {
+      const firstOk = sorted.find((s) => s.eligible);
+      if (firstOk) {
+        state.selectedSpecKey = specKey(firstOk);
+        try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+      }
+    }
     state.error = ov.errors && ov.errors.length ? ov.errors.join(' | ') : '';
     return true;
   }
@@ -546,6 +575,15 @@ export function buildInjectedScript(origin) {
       if (st.keep_alive_stats && typeof st.keep_alive_stats === 'object') state.keepAliveStats = st.keep_alive_stats;
       state.loginState = st.login_state || 'idle';
       state.authUrl = st.auth_url || '';
+      if (st.ui_prefs) {
+        if (typeof st.ui_prefs.selected_spec_key === 'string' && st.ui_prefs.selected_spec_key) {
+          state.selectedSpecKey = st.ui_prefs.selected_spec_key;
+          try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+        }
+        if (Number.isFinite(Number(st.ui_prefs.interval_sec))) {
+          state.intervalSec = Math.max(15, Math.min(300, Number(st.ui_prefs.interval_sec)));
+        }
+      }
       if (st.login_error) state.error = st.login_error;
 
       const justFinishedAuth = prevLoginState === 'pending' && state.loginState === 'idle';
@@ -740,6 +778,23 @@ export function buildInjectedScript(origin) {
 
   function render() {
     if (!mountEl || !mountEl.isConnected) return;
+    const activeTag = document.activeElement;
+    if (activeTag && mountEl.contains(activeTag) && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag.tagName)) {
+      const badgeEl = mountEl.querySelector('[data-role="cb-badge"]');
+      if (badgeEl) {
+        const b = computeBadge();
+        badgeEl.textContent = b.text;
+        badgeEl.style.display = b.text ? '' : 'none';
+        if (b.tone) badgeEl.setAttribute('data-tone', b.tone);
+        else badgeEl.removeAttribute('data-tone');
+      }
+      const rb = mountEl.querySelector('[data-action="refresh"]');
+      if (rb) {
+        rb.disabled = Boolean(state.loading || !state.authenticated);
+        rb.classList.toggle('spinning', Boolean(state.loading));
+      }
+      return;
+    }
 
     const badge = computeBadge();
     const tier = formatTier(state.subscription);
@@ -889,25 +944,6 @@ export function buildInjectedScript(origin) {
           \` : ''}
         </div>
       \`;
-
-      const q = state.queue || {};
-      const queueBannerHtml = q.running
-        ? (() => {
-            const rawAcc = String(q.target?.accelerator || 'NONE').replace(/^ACCELERATOR_TYPE_/, '');
-            const qAccel = rawAcc && rawAcc !== 'NONE' ? rawAcc : 'CPU';
-            const qShape = formatShapeLabel(q.target?.shape);
-            const qWho = q.account_label ? \` · \${q.account_label}\` : '';
-            return \`
-              <div class="cb-queue-banner" title="\${escapeHtml(q.status_text || '后台排队抢算力中')}">
-                <span class="cb-queue-banner-text">
-                  <span class="cb-dot queuing"></span>
-                  <span>排队中 · \${escapeHtml(qAccel)} (\${escapeHtml(qShape)})\${escapeHtml(qWho)} · #\${escapeHtml(q.attempts || 1)}</span>
-                </span>
-                <button type="button" class="cb-btn cb-btn-sm cb-btn-danger" data-action="stop-queue">停止</button>
-              </div>
-            \`;
-          })()
-        : '';
 
       let rtSectionHtml = '';
       if (state.authenticated || accounts.length > 0) {
@@ -1069,7 +1105,72 @@ export function buildInjectedScript(origin) {
         }
       }
 
-      bodyHtml = \`<div class="cb-ov-body">\${heroRow}\${errHtml}\${queueBannerHtml}\${rtSectionHtml}</div>\`;
+      let queueHtml = '';
+      if (state.authenticated) {
+        const sortedSpecs = [...state.specs].sort((a, b) => {
+          if (a.eligible !== b.eligible) return a.eligible ? -1 : 1;
+          const aCpu = a.accelerator === 'NONE' ? 1 : 0;
+          const bCpu = b.accelerator === 'NONE' ? 1 : 0;
+          return aCpu - bCpu;
+        });
+        const optionsHtml = sortedSpecs.length
+          ? sortedSpecs.map((s) => {
+              const k = specKey(s);
+              const rawAccel = String(s.accelerator || 'NONE').replace(/^ACCELERATOR_TYPE_/, '');
+              const accel = rawAccel === 'NONE' ? 'CPU' : rawAccel;
+              const rawShape = String(s.shape || 'STANDARD').replace(/^SHAPE_/, '');
+              const shape = rawShape === 'HIGHMEM' ? '高内存' : rawShape === 'STANDARD' ? '标准' : rawShape;
+              const rate = estimateSpecRate(accel, rawShape);
+              const priceTag = \`~\${rate.cuPerHour.toFixed(1)} CU/h ($\${rate.usdPerHour.toFixed(2)}/h)\`;
+              const disabled = !s.eligible ? 'disabled' : '';
+              const selected = k === state.selectedSpecKey ? 'selected' : '';
+              return \`<option value="\${escapeHtml(k)}" \${selected} \${disabled}>\${escapeHtml(accel)} (\${escapeHtml(shape)}) · \${escapeHtml(priceTag)}\${!s.eligible ? ' [无权限]' : ''}</option>\`;
+            }).join('')
+          : '<option value="">默认规格 (GPU / CPU)</option>';
+
+        const q = state.queue || {};
+        const lastLog = q.logs && q.logs.length ? q.logs[0] : null;
+        const logLevel = q.running ? 'warn' : lastLog?.level || (q.acquired_runtime ? 'success' : 'info');
+        const logSummary = q.running
+          ? (q.status_text || '排队中...')
+          : lastLog
+            ? \`[\${lastLog.time}] \${String(lastLog.message || '').replace(/SHAPE_STANDARD/g, '标准').replace(/SHAPE_HIGHMEM/g, '高内存')}\`
+            : (q.status_text || '');
+        const queueTargetLabel = q.running && q.account_label ? q.account_label : activeLabel;
+
+        queueHtml = \`
+          <div class="cb-queue">
+            \${(multiAcc || q.running) && queueTargetLabel ? \`
+              <div class="cb-row" style="font-size:10.5px;">
+                <span class="cb-muted">\${q.running ? '正在排队账号' : '抢算力目标账号'}</span>
+                <span class="cb-chip">\${escapeHtml(queueTargetLabel)}</span>
+              </div>
+            \` : ''}
+            <select class="cb-select" data-field="spec-select" \${q.running ? 'disabled' : ''}>
+              \${optionsHtml}
+            </select>
+            <div class="cb-queue-ctrl">
+              <label class="cb-interval" title="排队轮询间隔（15~300 秒）">
+                <span>间隔</span>
+                <input data-field="interval-sec" type="number" min="15" max="300" value="\${escapeHtml(state.intervalSec)}" \${q.running ? 'disabled' : ''} />
+                <span>秒</span>
+              </label>
+              \${q.running
+                ? \`<button type="button" class="cb-btn cb-btn-danger cb-queue-cta" data-action="stop-queue">停止排队</button>\`
+                : \`<button type="button" class="cb-btn cb-btn-primary cb-queue-cta" data-action="start-queue">开始抢算力</button>\`
+              }
+            </div>
+            \${(q.running || q.attempts > 0 || lastLog) ? \`
+              <div class="cb-log-strip" data-level="\${escapeHtml(logLevel)}" title="\${escapeHtml(lastLog?.message || q.status_text || '')}">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">\${escapeHtml(logSummary)}</span>
+                <span style="flex:none;">#\${escapeHtml(q.attempts || 0)}</span>
+              </div>
+            \` : ''}
+          </div>
+        \`;
+      }
+
+      bodyHtml = \`<div class="cb-ov-body">\${heroRow}\${errHtml}\${rtSectionHtml}\${queueHtml}</div>\`;
     }
 
     const nextHtml = \`
@@ -1259,8 +1360,46 @@ export function buildInjectedScript(origin) {
         conn.url ? \`- 代理地址：\${conn.url}\` : null,
       ].filter(Boolean).join('\\n');
       insertTextToComposer(summary);
+    } else if (action === 'start-queue') {
+      const selKey = mountEl.querySelector('[data-field="spec-select"]')?.value || state.selectedSpecKey;
+      const intervalVal = Number(mountEl.querySelector('[data-field="interval-sec"]')?.value || state.intervalSec || 30);
+      state.selectedSpecKey = selKey;
+      state.intervalSec = Math.max(15, Math.min(300, intervalVal));
+      const target = state.specs.find((s) => specKey(s) === selKey) || { variant: 'DEFAULT', accelerator: 'NONE', shape: 'STANDARD' };
+      state.error = '';
+      callHost('queue.start', {
+        variant: target.variant,
+        accelerator: target.accelerator,
+        shape: target.shape,
+        interval: state.intervalSec,
+        selected_spec_key: selKey,
+        ...(state.activeAccount?.id ? { account_id: state.activeAccount.id } : {}),
+      })
+        .then((res) => {
+          if (res.ok === false) throw new Error(res.error || '启动排队失败');
+          state.wasQueueRunning = true;
+          pollQueueStatus();
+        })
+        .catch((err) => {
+          state.error = err.message;
+          render();
+        });
     } else if (action === 'stop-queue') {
       callHost('queue.stop').then(() => pollQueueStatus());
+    }
+  }
+
+  function handleMountChange(e) {
+    const el = e.target;
+    if (!el) return;
+    const field = el.getAttribute?.('data-field');
+    if (field === 'spec-select') {
+      state.selectedSpecKey = el.value;
+      try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+      callHost('ui.prefs', { selected_spec_key: state.selectedSpecKey }).catch(() => {});
+    } else if (field === 'interval-sec') {
+      state.intervalSec = Math.max(15, Math.min(300, Number(el.value || 30)));
+      callHost('ui.prefs', { interval_sec: state.intervalSec }).catch(() => {});
     }
   }
 
@@ -1278,6 +1417,15 @@ export function buildInjectedScript(origin) {
     if (typeof snap.auth_url === 'string') state.authUrl = snap.auth_url;
     if (typeof snap.keep_alive_enabled === 'boolean') state.keepAliveEnabled = snap.keep_alive_enabled;
     if (snap.keep_alive_stats && typeof snap.keep_alive_stats === 'object') state.keepAliveStats = snap.keep_alive_stats;
+    if (snap.ui_prefs) {
+      if (typeof snap.ui_prefs.selected_spec_key === 'string' && snap.ui_prefs.selected_spec_key) {
+        state.selectedSpecKey = snap.ui_prefs.selected_spec_key;
+        try { localStorage.setItem(STORAGE_SPEC_KEY, state.selectedSpecKey); } catch {}
+      }
+      if (Number.isFinite(Number(snap.ui_prefs.interval_sec))) {
+        state.intervalSec = Math.max(15, Math.min(300, Number(snap.ui_prefs.interval_sec)));
+      }
+    }
     if (prevActiveId && nextActiveId && prevActiveId !== nextActiveId) {
       state.accMenuOpen = false;
     }
@@ -1411,6 +1559,7 @@ export function buildInjectedScript(origin) {
       mountEl.style.minWidth = '0';
       mountEl.style.maxWidth = '100%';
       mountEl.addEventListener('click', handleMountClick);
+      mountEl.addEventListener('change', handleMountChange);
       lastRenderedSig = '';
       container.appendChild(mountEl);
       render();
