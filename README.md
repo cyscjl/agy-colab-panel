@@ -6,8 +6,9 @@
 
 ## 核心功能
 
-- **OAuth 2.0 (PKCE) 一次登录与 Token 自动续期**：
+- **OAuth 2.0 (PKCE) 一次登录、多账号切换与 Token 自动续期**：
   - 安全对接 Google Colab API 与会话后端，一次授权即可获取订阅等级、精确剩余算力单元（CU）与运行中实例，Token 仅存于本机。
+  - **多账号管理与一键切换**：支持在顶部标签栏与设置页连接并一键切换多个 Google 账号（自动迁移旧版单账号 `token.json` 至 `accounts.json`），4 分钟后台保活自动错峰巡检所有已登录账号实例，抢算力队列可绑定指定账号。
   - Google 签发的 OAuth 令牌与实例代理凭证均约 60 分钟失效；插件后台进程会自动用 `refresh_token` 换新令牌并在巡检时拉取最新代理凭证，避免 1 小时后因凭证过期导致监控、保活和抢算力中断（凭证轮换不会回收或重启云端实例）。
 - **双模式原生界面（互不依赖第三方插件）**：
   - **原生插件窗口（零依赖）**：通过 Antigravity 右侧栏 **+ / ⋮ → Extensions → Colab 算力面板** 直接打开，不依赖 `DevToolsActivePort` 或 `agy-powertools`。提供清晰的剩余 CU 余额与消耗预估、RAM / GPU 显存与算力进度条、机房地区、运行时长与闲置倒计时、复制实例信息及一键释放。
@@ -29,13 +30,14 @@
 
 | MCP 工具名 | 作用说明 |
 | :--- | :--- |
-| `colab_panel_overview` | 查询订阅等级、精确剩余 CU 余额、活跃实例（含 RAM/GPU/空闲时长）、后台保活统计与抢算力进度 |
-| `colab_panel_specs` | 列出当前账号可申请的全部 GPU / TPU / CPU 规格 |
-| `colab_sniper_start` | 启动后台排队抢算力（如 `accelerator: "A100"`, `shape: "HIGHMEM"`, `interval: 30`），与面板实时同步 |
+| `colab_panel_overview` | 查询所有已连接账号摘要、订阅等级、精确剩余 CU 余额、活跃实例（含 RAM/GPU/空闲时长）、后台保活统计与抢算力进度（支持可选 `account` 参数） |
+| `colab_accounts_switch` | 列出所有已配置 Colab 账号的实时余额摘要，或通过 `account`（邮箱或别名）切换当前激活账号 |
+| `colab_panel_specs` | 列出当前或指定账号可申请的全部 GPU / TPU / CPU 规格（支持可选 `account` 参数） |
+| `colab_sniper_start` | 启动后台排队抢算力（支持可选 `account` 绑定目标账号），与面板实时同步 |
 | `colab_sniper_status` | 查看当前排队次数、最近错误、抢到的实例信息与最新日志 |
 | `colab_sniper_stop` | 立即停止当前后台排队任务 |
-| `colab_runtime_keepalive` | 开关 4 分钟后台保活，或立即对所有活跃实例触发一次含 WebSocket 心跳的保活续期 |
-| `colab_runtime_delete` | 一键释放指定的 Colab 运行时实例 |
+| `colab_runtime_keepalive` | 开关 4 分钟后台保活，或立即对全部/指定账号活跃实例触发一次含 WebSocket 心跳的保活续期 |
+| `colab_runtime_delete` | 一键释放指定账号或当前账号下的 Colab 运行时实例 |
 
 ### 推荐搭配 Google 官方 Colab MCP
 建议同时搭配 Google 官方远程 MCP 服务使用：<a href="https://developers.google.com/colab/api/reference/mcp" target="_blank" rel="noopener noreferrer"><strong>MCP Reference: colaboratory.googleapis.com | Colab | Google for Developers</strong></a>（远程端点 `https://colaboratory.googleapis.com/mcp`）。

@@ -37,6 +37,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const CONFIG_PATH = path.join(DATA_DIR, 'config.json');
 const TOKEN_PATH = path.join(DATA_DIR, 'token.json');
+const ACCOUNTS_PATH = path.join(DATA_DIR, 'accounts.json');
 const BRIDGE_PATH = path.join(DATA_DIR, 'bridge.json');
 const OVERVIEW_PREF_PATH = path.join(DATA_DIR, 'overview-embed.json');
 
@@ -73,7 +74,16 @@ function readJsonSafe(filePath, fallback = null) {
 
 function writeJsonSafe(filePath, obj) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  fs.writeFileSync(filePath, JSON.stringify(obj, null, 2), 'utf8');
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(obj, null, 2), 'utf8');
+    fs.renameSync(tmpPath, filePath);
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {}
+    throw err;
+  }
 }
 
 function parseClientSecretJson(rawObj) {
@@ -150,28 +160,285 @@ function saveConfig(partial) {
   };
   writeJsonSafe(CONFIG_PATH, next);
   if (current.client_id && next.client_id && current.client_id !== next.client_id) {
-    clearToken();
-    lastCcuInfo = null;
-    lastOverviewSnapshot = null;
-    lastPermOrAuthError = false;
+    clearAllTokens();
+    accountRuntimeMap.clear();
   } else if (current.quota_project_id !== next.quota_project_id) {
-    lastPermOrAuthError = true;
+    for (const rt of accountRuntimeMap.values()) {
+      rt.lastPermOrAuthError = true;
+    }
   }
   return next;
 }
 
-function loadToken() {
-  return readJsonSafe(TOKEN_PATH, null);
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-function saveToken(tokenObj) {
-  writeJsonSafe(TOKEN_PATH, tokenObj);
+function deriveAccountLabel(email = '') {
+  const lower = String(email || '').trim().toLowerCase();
+  if (!lower) return 'Colab 账号';
+  const at = lower.indexOf('@');
+  return at > 0 ? lower.slice(0, at) : lower;
 }
 
-function clearToken() {
+function decodeJwtEmail(idToken) {
+  try {
+    const parts = String(idToken || '').split('.');
+    if (parts.length < 2) return '';
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 === 2 ? '==' : b64.length % 4 === 3 ? '=' : '';
+    const payload = JSON.parse(Buffer.from(b64 + pad, 'base64').toString('utf8'));
+    return typeof payload?.email === 'string' ? payload.email.trim().toLowerCase() : '';
+  } catch {
+    return '';
+  }
+}
+
+function normalizeAccountEntry(raw = {}) {
+  const email = String(raw.email || '').trim().toLowerCase();
+  const id = String(raw.id || email || 'default').trim().toLowerCase();
+  const label = String(raw.label || '').trim() || deriveAccountLabel(email || id);
+  const aliases = Array.isArray(raw.aliases)
+    ? [...new Set(raw.aliases.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean))]
+    : [];
+  return {
+    id,
+    email,
+    label,
+    aliases,
+    access_token: String(raw.access_token || ''),
+    refresh_token: String(raw.refresh_token || ''),
+    token_type: String(raw.token_type || 'Bearer'),
+    scope: String(raw.scope || ''),
+    expiry_date: Number(raw.expiry_date || 0),
+    quota_project_id: String(raw.quota_project_id || '').trim(),
+    added_at: String(raw.added_at || new Date().toISOString()),
+  };
+}
+
+function hasUsableAccountToken(acc) {
+  return Boolean(acc?.access_token && (acc.refresh_token || (acc.expiry_date && Date.now() < acc.expiry_date)));
+}
+
+function syncLegacyTokenMirror(store) {
+  const active = store.accounts.find((a) => a.id === store.active_account_id) || store.accounts[0] || null;
+  if (!active || !active.access_token) {
+    try {
+      if (fs.existsSync(TOKEN_PATH)) fs.unlinkSync(TOKEN_PATH);
+    } catch {}
+    return;
+  }
+  writeJsonSafe(TOKEN_PATH, {
+    access_token: active.access_token,
+    refresh_token: active.refresh_token || '',
+    token_type: active.token_type || 'Bearer',
+    scope: active.scope || OAUTH_SCOPE,
+    expiry_date: active.expiry_date || 0,
+  });
+}
+
+function loadAccountsStore() {
+  const raw = readJsonSafe(ACCOUNTS_PATH, null);
+  let store;
+  if (raw && Array.isArray(raw.accounts)) {
+    const dedup = new Map();
+    for (const item of raw.accounts) {
+      if (!item || typeof item !== 'object') continue;
+      const norm = normalizeAccountEntry(item);
+      dedup.set(norm.id, norm);
+    }
+    store = {
+      version: 1,
+      active_account_id: String(raw.active_account_id || '').trim().toLowerCase(),
+      accounts: [...dedup.values()],
+    };
+  } else {
+    store = { version: 1, active_account_id: '', accounts: [] };
+    const legacy = readJsonSafe(TOKEN_PATH, null);
+    if (legacy && legacy.access_token) {
+      const email = decodeJwtEmail(legacy.id_token) || '';
+      const norm = normalizeAccountEntry({
+        id: email || 'default',
+        email,
+        label: email ? deriveAccountLabel(email) : '默认账号',
+        access_token: legacy.access_token,
+        refresh_token: legacy.refresh_token || '',
+        token_type: legacy.token_type || 'Bearer',
+        scope: legacy.scope || OAUTH_SCOPE,
+        expiry_date: Number(legacy.expiry_date || 0),
+      });
+      store.accounts.push(norm);
+      store.active_account_id = norm.id;
+      writeJsonSafe(ACCOUNTS_PATH, store);
+    }
+  }
+
+  if (store.accounts.length === 0) {
+    store.active_account_id = '';
+  } else if (!store.accounts.some((a) => a.id === store.active_account_id)) {
+    const preferred = store.accounts.find((a) => hasUsableAccountToken(a)) || store.accounts[0];
+    store.active_account_id = preferred.id;
+  }
+  return store;
+}
+
+function saveAccountsStore(store) {
+  const normalized = {
+    version: 1,
+    active_account_id: String(store.active_account_id || '').trim().toLowerCase(),
+    accounts: (Array.isArray(store.accounts) ? store.accounts : []).map(normalizeAccountEntry),
+  };
+  if (normalized.accounts.length === 0) {
+    normalized.active_account_id = '';
+  } else if (!normalized.accounts.some((a) => a.id === normalized.active_account_id)) {
+    const preferred = normalized.accounts.find((a) => hasUsableAccountToken(a)) || normalized.accounts[0];
+    normalized.active_account_id = preferred.id;
+  }
+  writeJsonSafe(ACCOUNTS_PATH, normalized);
+  syncLegacyTokenMirror(normalized);
+  return normalized;
+}
+
+function resolveAccount(accountHint = null, store = loadAccountsStore()) {
+  if (!store.accounts.length) return null;
+  const rawHint = String(accountHint || '').trim().toLowerCase();
+  if (!rawHint) {
+    return store.accounts.find((a) => a.id === store.active_account_id) || store.accounts[0];
+  }
+  const cleanHint = rawHint.replace(/[.。]+$/, '');
+  const matchesHint = (val) => {
+    const lower = String(val || '').trim().toLowerCase();
+    return Boolean(lower) && (lower === rawHint || (cleanHint && lower === cleanHint));
+  };
+
+  const exact = store.accounts.find(
+    (a) =>
+      matchesHint(a.id) ||
+      matchesHint(a.email) ||
+      matchesHint(a.label) ||
+      (Array.isArray(a.aliases) && a.aliases.some(matchesHint))
+  );
+  if (exact) return exact;
+
+  const localMatches = store.accounts.filter((a) => {
+    const email = String(a.email || '').trim().toLowerCase();
+    const at = email.indexOf('@');
+    if (at <= 0) return false;
+    return matchesHint(email.slice(0, at));
+  });
+  if (localMatches.length === 1) return localMatches[0];
+
+  const needle = cleanHint || rawHint;
+  const partials = store.accounts.filter(
+    (a) =>
+      a.id.toLowerCase().includes(rawHint) ||
+      a.email.toLowerCase().includes(rawHint) ||
+      a.label.toLowerCase().includes(rawHint) ||
+      (Array.isArray(a.aliases) && a.aliases.some((al) => al.includes(rawHint) || al.includes(needle))) ||
+      (needle !== rawHint && (
+        a.id.toLowerCase().includes(needle) ||
+        a.email.toLowerCase().includes(needle) ||
+        a.label.toLowerCase().includes(needle)
+      ))
+  );
+  if (partials.length === 1) return partials[0];
+  return null;
+}
+
+function upsertAccount(entry, { setActive = true } = {}) {
+  const store = loadAccountsStore();
+  const norm = normalizeAccountEntry(entry);
+  const idx = store.accounts.findIndex(
+    (a) => a.id === norm.id || (norm.email && a.email === norm.email)
+  );
+  if (idx >= 0) {
+    const prev = store.accounts[idx];
+    const merged = normalizeAccountEntry({
+      ...prev,
+      ...norm,
+      id: norm.email || prev.id,
+      email: norm.email || prev.email,
+      label: entry.label ? String(entry.label).trim() : prev.label || norm.label,
+      aliases: entry.aliases !== undefined ? norm.aliases : prev.aliases || [],
+      refresh_token: norm.refresh_token || prev.refresh_token || '',
+      quota_project_id: entry.quota_project_id !== undefined ? norm.quota_project_id : prev.quota_project_id,
+      added_at: prev.added_at || norm.added_at,
+    });
+    store.accounts[idx] = merged;
+    if (setActive) store.active_account_id = merged.id;
+    const saved = saveAccountsStore(store);
+    return saved.accounts.find((a) => a.id === merged.id);
+  }
+  store.accounts.push(norm);
+  if (setActive || !store.active_account_id) {
+    store.active_account_id = norm.id;
+  }
+  const saved = saveAccountsStore(store);
+  return saved.accounts.find((a) => a.id === norm.id);
+}
+
+function clearAccountTokens(accountId) {
+  const store = loadAccountsStore();
+  const idx = store.accounts.findIndex((a) => a.id === accountId);
+  if (idx < 0) return;
+  store.accounts[idx] = normalizeAccountEntry({
+    ...store.accounts[idx],
+    access_token: '',
+    refresh_token: '',
+    expiry_date: 0,
+  });
+  saveAccountsStore(store);
+}
+
+function removeAccount(accountHint = null) {
+  const store = loadAccountsStore();
+  const target = resolveAccount(accountHint, store);
+  if (!target) return { removed: null, store };
+  store.accounts = store.accounts.filter((a) => a.id !== target.id);
+  if (store.active_account_id === target.id) {
+    const nextAcc = store.accounts.find((a) => hasUsableAccountToken(a)) || store.accounts[0] || null;
+    store.active_account_id = nextAcc ? nextAcc.id : '';
+  }
+  accountRuntimeMap.delete(target.id);
+  const saved = saveAccountsStore(store);
+  return { removed: target, store: saved };
+}
+
+function clearAllTokens() {
+  const store = loadAccountsStore();
+  store.accounts = store.accounts.map((a) =>
+    normalizeAccountEntry({ ...a, access_token: '', refresh_token: '', expiry_date: 0 })
+  );
+  saveAccountsStore(store);
   try {
     if (fs.existsSync(TOKEN_PATH)) fs.unlinkSync(TOKEN_PATH);
   } catch {}
+}
+
+function setActiveAccount(accountHint) {
+  const store = loadAccountsStore();
+  const target = resolveAccount(accountHint, store);
+  if (!target) return null;
+  store.active_account_id = target.id;
+  const saved = saveAccountsStore(store);
+  return saved.accounts.find((a) => a.id === target.id);
+}
+
+function getActiveAccount(store = loadAccountsStore()) {
+  return resolveAccount(null, store);
+}
+
+function loadToken(accountHint = null) {
+  return resolveAccount(accountHint) || null;
+}
+
+function saveToken(tokenObj) {
+  return upsertAccount(tokenObj, { setActive: true });
 }
 
 // 统一免 TUN 代理请求器（智能退让：优先复用 Powertools / 外部免 TUN -> 独立代理 -> 系统代理回退 -> 直连）
@@ -219,11 +486,31 @@ function stopPendingOAuthServer() {
   }
 }
 
-async function startOAuthFlow() {
+async function fetchGoogleUserEmail(accessToken, idToken = '') {
+  try {
+    const res = await proxyFetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const info = await res.json().catch(() => null);
+      if (info && typeof info.email === 'string' && info.email.trim()) {
+        return info.email.trim().toLowerCase();
+      }
+    }
+  } catch {}
+  return decodeJwtEmail(idToken);
+}
+
+async function startOAuthFlow(options = {}) {
   const cfg = loadConfig();
   if (!cfg.client_id) {
     throw new Error('请先在设置中导入 client_secret.json（或填写 Client ID / Client Secret）。');
   }
+
+  const loginHint = typeof options.login_hint === 'string' ? options.login_hint.trim() : '';
+  const customLabel = typeof options.label === 'string' ? options.label.trim() : '';
+  const openBrowser = options.open_browser !== false;
 
   stopPendingOAuthServer();
   authState.status = 'pending';
@@ -304,15 +591,23 @@ async function startOAuthFlow() {
           );
         }
 
-        const existing = loadToken() || {};
-        saveToken({
-          access_token: tokenJson.access_token,
-          refresh_token: tokenJson.refresh_token || existing.refresh_token || '',
-          token_type: tokenJson.token_type || 'Bearer',
-          scope: grantedScope || OAUTH_SCOPE,
-          expiry_date: Date.now() + Number(tokenJson.expires_in || 3600) * 1000 - 60_000,
-        });
-        lastPermOrAuthError = false;
+        const email = (await fetchGoogleUserEmail(tokenJson.access_token, tokenJson.id_token)) || loginHint.toLowerCase();
+        const accountId = email || `account-${Date.now()}`;
+        const savedAcc = upsertAccount(
+          {
+            id: accountId,
+            email,
+            ...(customLabel ? { label: customLabel } : {}),
+            access_token: tokenJson.access_token,
+            refresh_token: tokenJson.refresh_token || '',
+            token_type: tokenJson.token_type || 'Bearer',
+            scope: grantedScope || OAUTH_SCOPE,
+            expiry_date: Date.now() + Number(tokenJson.expires_in || 3600) * 1000 - 60_000,
+          },
+          { setActive: true }
+        );
+        const rt = getAccountRuntime(savedAcc.id);
+        rt.lastPermOrAuthError = false;
 
         authState.status = 'idle';
         authState.error = '';
@@ -321,18 +616,19 @@ async function startOAuthFlow() {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(
           '<body style="background:#000;color:#f4f4f6;font-family:sans-serif;padding:40px;text-align:center">' +
-            '<h2 style="color:#34d399;margin-bottom:8px">Google Colab 授权成功</h2>' +
+            `<h2 style="color:#34d399;margin-bottom:8px">Google Colab 授权成功</h2>` +
+            `<p style="color:#d4d4d8;margin-bottom:6px">${escapeHtml(email || savedAcc.label)}</p>` +
             '<p style="color:#8b8b94">现在可以关闭此标签页，返回 Antigravity 插件面板。</p></body>'
         );
         stopPendingOAuthServer();
         notifyStateChanged();
-        getOverviewPayload({ manual: true }).catch(() => {});
+        getOverviewPayload({ manual: true, accountId: savedAcc.id }).catch(() => {});
       } catch (e) {
         authState.status = 'error';
         authState.error = String(e.message || e);
         res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(
-          `<body style="background:#000;color:#f87171;font-family:sans-serif;padding:32px">授权失败: ${authState.error}</body>`
+          `<body style="background:#000;color:#f87171;font-family:sans-serif;padding:32px">授权失败: ${escapeHtml(authState.error)}</body>`
         );
         stopPendingOAuthServer();
         notifyStateChanged();
@@ -354,16 +650,21 @@ async function startOAuthFlow() {
         response_type: 'code',
         scope: OAUTH_SCOPE,
         access_type: 'offline',
-        prompt: 'consent',
+        prompt: 'select_account consent',
         include_granted_scopes: 'true',
         state,
         code_challenge: codeChallenge,
         code_challenge_method: 'S256',
       });
+      if (loginHint) {
+        params.set('login_hint', loginHint);
+      }
       const authUrl = `${OAUTH_AUTH_URL}?${params.toString()}`;
       authState.server = server;
       authState.authUrl = authUrl;
-      openExternalUrl(authUrl);
+      if (openBrowser) {
+        openExternalUrl(authUrl);
+      }
 
       setTimeout(() => {
         if (authState.server === server) {
@@ -379,20 +680,45 @@ async function startOAuthFlow() {
   });
 }
 
-let refreshInFlight = null;
-let lastForcedRefreshAt = 0;
-let lastPermOrAuthError = false;
+const accountRuntimeMap = new Map();
 
-async function getValidAccessToken({ forceRefresh = false, minRefreshGapMs = 10_000 } = {}) {
-  const token = loadToken();
+function getAccountRuntime(accountId) {
+  const key = String(accountId || '').trim().toLowerCase() || 'default';
+  let rt = accountRuntimeMap.get(key);
+  if (!rt) {
+    rt = {
+      refreshInFlight: null,
+      lastForcedRefreshAt: 0,
+      lastPermOrAuthError: false,
+      lastCcuInfo: null,
+      lastOverviewSnapshot: null,
+      runtimeMetricsCache: new Map(),
+      lastSummary: null,
+    };
+    accountRuntimeMap.set(key, rt);
+  }
+  return rt;
+}
+
+async function getValidAccessToken(accountHintOrOpts = null, maybeOpts = {}) {
+  let accountHint = accountHintOrOpts;
+  let opts = maybeOpts;
+  if (accountHintOrOpts && typeof accountHintOrOpts === 'object') {
+    opts = accountHintOrOpts;
+    accountHint = opts.accountId || opts.account || null;
+  }
+  const { forceRefresh = false, minRefreshGapMs = 10_000 } = opts || {};
+
+  const token = resolveAccount(accountHint);
   if (!token || !token.access_token) return null;
 
+  const rt = getAccountRuntime(token.id);
   const notExpired = Boolean(token.expiry_date && Date.now() < token.expiry_date);
   if (!forceRefresh && notExpired) {
     return token.access_token;
   }
 
-  if (forceRefresh && notExpired && Date.now() - lastForcedRefreshAt < minRefreshGapMs) {
+  if (forceRefresh && notExpired && Date.now() - rt.lastForcedRefreshAt < minRefreshGapMs) {
     return token.access_token;
   }
 
@@ -400,11 +726,11 @@ async function getValidAccessToken({ forceRefresh = false, minRefreshGapMs = 10_
     return notExpired ? token.access_token : null;
   }
 
-  if (!refreshInFlight) {
-    refreshInFlight = (async () => {
-      const latest = loadToken();
+  if (!rt.refreshInFlight) {
+    rt.refreshInFlight = (async () => {
+      const latest = resolveAccount(token.id);
       if (!latest || !latest.refresh_token) return latest?.access_token || null;
-      if (forceRefresh) lastForcedRefreshAt = Date.now();
+      if (forceRefresh) rt.lastForcedRefreshAt = Date.now();
 
       const cfg = loadConfig();
       const form = new URLSearchParams({
@@ -426,38 +752,47 @@ async function getValidAccessToken({ forceRefresh = false, minRefreshGapMs = 10_
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.access_token) {
           if (data.error === 'invalid_grant' || data.error === 'unauthorized_client') {
-            clearToken();
+            clearAccountTokens(latest.id);
+            rt.lastPermOrAuthError = true;
             return null;
           }
           return notExpired ? latest.access_token : null;
         }
 
-        const updated = {
-          ...latest,
-          access_token: data.access_token,
-          refresh_token: data.refresh_token || latest.refresh_token,
-          scope: data.scope || latest.scope || '',
-          expiry_date: Date.now() + Number(data.expires_in || 3600) * 1000 - 60_000,
-        };
-        saveToken(updated);
-        return updated.access_token;
+        const updated = upsertAccount(
+          {
+            ...latest,
+            access_token: data.access_token,
+            refresh_token: data.refresh_token || latest.refresh_token,
+            scope: data.scope || latest.scope || '',
+            expiry_date: Date.now() + Number(data.expires_in || 3600) * 1000 - 60_000,
+          },
+          { setActive: false }
+        );
+        return updated?.access_token || data.access_token;
       } catch {
         return notExpired ? latest.access_token : null;
       }
     })().finally(() => {
-      refreshInFlight = null;
+      rt.refreshInFlight = null;
     });
   }
 
-  return await refreshInFlight;
+  return await rt.refreshInFlight;
 }
 
 // ==================== Colab REST API 客户端 ====================
 
-async function colabRequest(method, apiPath, body = null, { allowRefreshRetry = true } = {}) {
-  const accessToken = await getValidAccessToken();
-  if (!accessToken) {
+async function colabRequest(method, apiPath, body = null, { allowRefreshRetry = true, accountId = null } = {}) {
+  const acc = resolveAccount(accountId);
+  if (!acc) {
     const err = new Error('尚未登录或凭证已过期，请先完成 Google OAuth 登录。');
+    err.status = 401;
+    throw err;
+  }
+  const accessToken = await getValidAccessToken(acc.id);
+  if (!accessToken) {
+    const err = new Error(`账号 ${acc.label || acc.email} 尚未登录或凭证已过期，请重新授权。`);
     err.status = 401;
     throw err;
   }
@@ -467,8 +802,9 @@ async function colabRequest(method, apiPath, body = null, { allowRefreshRetry = 
     Authorization: `Bearer ${accessToken}`,
     'Content-Type': 'application/json',
   };
-  if (cfg.quota_project_id) {
-    headers['X-Goog-User-Project'] = cfg.quota_project_id;
+  const projId = acc.quota_project_id || cfg.quota_project_id;
+  if (projId) {
+    headers['X-Goog-User-Project'] = projId;
   }
 
   const res = await proxyFetch(`${COLAB_API_BASE}${apiPath}`, {
@@ -478,9 +814,9 @@ async function colabRequest(method, apiPath, body = null, { allowRefreshRetry = 
   });
 
   if ((res.status === 401 || res.status === 403) && allowRefreshRetry) {
-    const refreshedToken = await getValidAccessToken({ forceRefresh: true, minRefreshGapMs: 4000 });
+    const refreshedToken = await getValidAccessToken(acc.id, { forceRefresh: true, minRefreshGapMs: 4000 });
     if (refreshedToken && refreshedToken !== accessToken) {
-      return await colabRequest(method, apiPath, body, { allowRefreshRetry: false });
+      return await colabRequest(method, apiPath, body, { allowRefreshRetry: false, accountId: acc.id });
     }
   }
 
@@ -519,10 +855,6 @@ function formatShapeShort(shape) {
   return raw === 'HIGHMEM' ? '高内存' : raw === 'STANDARD' ? '标准' : raw;
 }
 
-// 缓存每台实例的 Jupyter 状态与硬件资源，防止偶发网络抖动导致指标消失
-const runtimeMetricsCache = new Map();
-let lastCcuInfo = null;
-let lastOverviewSnapshot = null;
 let syncVersion = 1;
 let syncBroadcastTimer = null;
 const initialConfig = loadConfig();
@@ -541,11 +873,12 @@ const keepAliveStats = {
   active_runtimes: 0,
 };
 
-async function fetchCcuInfo({ allowRefreshRetry = true } = {}) {
-  const accessToken = await getValidAccessToken();
-  const tokenObj = loadToken();
-  const hasBalanceScope = String(tokenObj?.scope || '').includes('userinfo.email');
-  if (!accessToken) {
+async function fetchCcuInfo({ allowRefreshRetry = true, accountId = null } = {}) {
+  const acc = resolveAccount(accountId);
+  const rt = acc ? getAccountRuntime(acc.id) : null;
+  const hasBalanceScope = String(acc?.scope || '').includes('userinfo.email');
+  const accessToken = acc ? await getValidAccessToken(acc.id) : null;
+  if (!acc || !accessToken) {
     return { ok: false, needs_reauth: true, has_scope: hasBalanceScope, error: '未登录' };
   }
 
@@ -561,9 +894,9 @@ async function fetchCcuInfo({ allowRefreshRetry = true } = {}) {
     });
 
     if ((res.status === 401 || res.status === 403) && allowRefreshRetry) {
-      const refreshedToken = await getValidAccessToken({ forceRefresh: true, minRefreshGapMs: 4000 });
+      const refreshedToken = await getValidAccessToken(acc.id, { forceRefresh: true, minRefreshGapMs: 4000 });
       if (refreshedToken && refreshedToken !== accessToken) {
-        return await fetchCcuInfo({ allowRefreshRetry: false });
+        return await fetchCcuInfo({ allowRefreshRetry: false, accountId: acc.id });
       }
     }
 
@@ -589,7 +922,7 @@ async function fetchCcuInfo({ allowRefreshRetry = true } = {}) {
       ? Number(json.assignmentsCount)
       : null;
 
-    lastCcuInfo = {
+    const info = {
       ok: true,
       has_scope: true,
       needs_reauth: false,
@@ -598,10 +931,11 @@ async function fetchCcuInfo({ allowRefreshRetry = true } = {}) {
       assignments_count: assignmentsCount,
       fetched_at: new Date().toISOString(),
     };
-    return lastCcuInfo;
+    if (rt) rt.lastCcuInfo = info;
+    return info;
   } catch (err) {
-    if (lastCcuInfo && hasBalanceScope) {
-      return { ...lastCcuInfo, stale: true };
+    if (rt?.lastCcuInfo && hasBalanceScope) {
+      return { ...rt.lastCcuInfo, stale: true };
     }
     return {
       ok: false,
@@ -766,11 +1100,13 @@ async function pingRuntimeKeepAlive(conn, runtimeName = '') {
   return null;
 }
 
-async function enrichRuntimesWithStatus(runtimes = [], { triggerKeepAlive = false } = {}) {
+async function enrichRuntimesWithStatus(runtimes = [], { triggerKeepAlive = false, accountId = null } = {}) {
+  const acc = resolveAccount(accountId);
+  const metricsCache = getAccountRuntime(acc?.id).runtimeMetricsCache;
   return await Promise.all(
     runtimes.map(async (rt) => {
       const key = rt?.name || '';
-      const cached = runtimeMetricsCache.get(key) || {};
+      const cached = metricsCache.get(key) || {};
       const conn = rt?.connectionInfo || {};
       let jupyterStatus = null;
       let resources = null;
@@ -805,7 +1141,7 @@ async function enrichRuntimesWithStatus(runtimes = [], { triggerKeepAlive = fals
       const finalStatus = jupyterStatus || cached.jupyterStatus || null;
       const finalResources = resources || cached.resources || null;
       if (key && (finalStatus || finalResources)) {
-        runtimeMetricsCache.set(key, {
+        metricsCache.set(key, {
           jupyterStatus: finalStatus,
           resources: finalResources,
           updatedAt: Date.now(),
@@ -827,6 +1163,8 @@ async function enrichRuntimesWithStatus(runtimes = [], { triggerKeepAlive = fals
 const queueState = {
   running: false,
   runId: 0,
+  account_id: '',
+  account_label: '',
   target: null,
   interval: 30,
   attempts: 0,
@@ -880,29 +1218,54 @@ function startBackgroundKeepAliveLoop() {
     keepAliveStats.runs += 1;
     keepAliveStats.last_run_at = new Date().toISOString();
     try {
-      const token = await getValidAccessToken();
-      if (!token) {
+      const store = loadAccountsStore();
+      if (store.accounts.length === 0) {
         keepAliveStats.active_runtimes = 0;
         return;
       }
-      const rtRes = await colabRequest('GET', '/v1beta/runtimes');
-      const runtimes = rtRes.runtimes || [];
-      keepAliveStats.active_runtimes = runtimes.length;
-      let enriched = [];
-      if (runtimes.length > 0) {
-        logSidecar('info', 'keepalive', `background tick (${reason}) checking ${runtimes.length} runtime(s)`);
-        enriched = await enrichRuntimesWithStatus(runtimes, { triggerKeepAlive: true });
+      let totalRuntimes = 0;
+      const tickErrors = [];
+      for (let i = 0; i < store.accounts.length; i++) {
+        const acc = store.accounts[i];
+        if (i > 0) await sleep(400);
+        const token = await getValidAccessToken(acc.id);
+        if (!token) continue;
+        try {
+          const rtRes = await colabRequest('GET', '/v1beta/runtimes', null, { accountId: acc.id });
+          const runtimes = rtRes.runtimes || [];
+          totalRuntimes += runtimes.length;
+          let enriched = [];
+          if (runtimes.length > 0) {
+            logSidecar('info', 'keepalive', `background tick (${reason}) account=${acc.label} checking ${runtimes.length} runtime(s)`);
+            enriched = await enrichRuntimesWithStatus(runtimes, { triggerKeepAlive: true, accountId: acc.id });
+          }
+          const rtState = getAccountRuntime(acc.id);
+          if (rtState.lastOverviewSnapshot) {
+            rtState.lastOverviewSnapshot = {
+              ...rtState.lastOverviewSnapshot,
+              runtimes: enriched,
+              keep_alive_enabled: keepAliveEnabled,
+              keep_alive_stats: keepAliveStats,
+            };
+          }
+          if (rtState.lastSummary) {
+            rtState.lastSummary = {
+              ...rtState.lastSummary,
+              runtimes: enriched,
+            };
+          }
+        } catch (accErr) {
+          tickErrors.push(`${acc.label}: ${accErr?.message || accErr}`);
+        }
       }
-      if (lastOverviewSnapshot) {
-        lastOverviewSnapshot = {
-          ...lastOverviewSnapshot,
-          runtimes: enriched,
-          keep_alive_enabled: keepAliveEnabled,
-          keep_alive_stats: keepAliveStats,
-        };
+      keepAliveStats.active_runtimes = totalRuntimes;
+      if (tickErrors.length === 0) {
+        keepAliveStats.last_ok_at = new Date().toISOString();
+        keepAliveStats.last_error = '';
+      } else {
+        keepAliveStats.last_error = tickErrors.join(' | ');
+        logSidecar('warn', 'keepalive', `background tick (${reason}) error: ${keepAliveStats.last_error}`);
       }
-      keepAliveStats.last_ok_at = new Date().toISOString();
-      keepAliveStats.last_error = '';
       notifyStateChanged();
     } catch (err) {
       keepAliveStats.last_error = err?.message || String(err);
@@ -929,14 +1292,14 @@ function startBackgroundKeepAliveLoop() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function waitOperation(opName, runId, timeoutMs = 180_000) {
+async function waitOperation(opName, runId, accountId, timeoutMs = 180_000) {
   const opPath = opName.startsWith('/') ? `/v1${opName}` : `/v1/${opName}`;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (!queueState.running || queueState.runId !== runId) {
       return { cancelled: true };
     }
-    const op = await colabRequest('GET', opPath);
+    const op = await colabRequest('GET', opPath, null, { accountId });
     if (op.done) return op;
     await sleep(2500);
   }
@@ -963,13 +1326,19 @@ function buildOptimisticRuntime(acquired, fallbackSpec) {
   };
 }
 
-function upsertOptimisticRuntime(rt) {
+function upsertOptimisticRuntime(rt, accountId = null) {
   if (!rt?.name) return;
-  if (!lastOverviewSnapshot) {
-    lastOverviewSnapshot = {
+  const acc = resolveAccount(accountId);
+  if (!acc) return;
+  const accRt = getAccountRuntime(acc.id);
+  if (!accRt.lastOverviewSnapshot) {
+    accRt.lastOverviewSnapshot = {
       ok: true,
+      account_id: acc.id,
+      account_email: acc.email,
+      account_label: acc.label,
       subscription: {},
-      ccu_info: lastCcuInfo,
+      ccu_info: accRt.lastCcuInfo,
       runtimes: [rt],
       specs: [],
       errors: [],
@@ -982,27 +1351,27 @@ function upsertOptimisticRuntime(rt) {
     };
     return;
   }
-  const existing = Array.isArray(lastOverviewSnapshot.runtimes) ? lastOverviewSnapshot.runtimes : [];
+  const existing = Array.isArray(accRt.lastOverviewSnapshot.runtimes) ? accRt.lastOverviewSnapshot.runtimes : [];
   const filtered = existing.filter((item) => item?.name !== rt.name && !String(item?.name || '').startsWith('runtimes/initializing-'));
-  lastOverviewSnapshot = {
-    ...lastOverviewSnapshot,
+  accRt.lastOverviewSnapshot = {
+    ...accRt.lastOverviewSnapshot,
     runtimes: [rt, ...filtered],
   };
 }
 
-async function refreshAfterAcquire(optimisticRt) {
+async function refreshAfterAcquire(optimisticRt, accountId = null) {
   const delays = [0, 3500, 6000];
   for (let i = 0; i < delays.length; i++) {
     if (delays[i] > 0) await sleep(delays[i]);
     try {
-      const ov = await getOverviewPayload({ manual: false });
+      const ov = await getOverviewPayload({ manual: false, accountId });
       const list = Array.isArray(ov?.runtimes) ? ov.runtimes : [];
       const matched =
         list.find((r) => r?.name === optimisticRt.name) ||
         (list.length > 0 && String(optimisticRt.name).startsWith('runtimes/initializing-') ? list[0] : null);
       if (!matched && i < delays.length - 1) {
         // Google 列表接口偶发 1~2s 最终一致性延迟，先保底保留乐观实例并稍后重试
-        upsertOptimisticRuntime(optimisticRt);
+        upsertOptimisticRuntime(optimisticRt, accountId);
         notifyStateChanged();
         continue;
       }
@@ -1013,48 +1382,55 @@ async function refreshAfterAcquire(optimisticRt) {
   }
 }
 
-async function runSniperLoop(spec, baseInterval, runId) {
+async function runSniperLoop(spec, baseInterval, runId, accountId) {
   let currentInterval = baseInterval;
+  const acc = resolveAccount(accountId);
+  const accLabel = acc ? acc.label : '当前账号';
   const accelLabel = spec.accelerator === 'NONE' ? 'CPU' : spec.accelerator;
   const shapeLabel = formatShapeShort(spec.shape);
-  pushLog(`开始排队：${accelLabel} · ${shapeLabel}，间隔 ${baseInterval}s`);
+  pushLog(`[${accLabel}] 开始排队：${accelLabel} · ${shapeLabel}，间隔 ${baseInterval}s`);
 
   while (queueState.running && queueState.runId === runId) {
     queueState.attempts += 1;
     const attempt = queueState.attempts;
-    queueState.status_text = `第 ${attempt} 次尝试分配...`;
+    queueState.status_text = `[${accLabel}] 第 ${attempt} 次尝试分配...`;
     notifyStateChanged();
 
     try {
-      let op = await colabRequest('POST', '/v1beta/runtimes', {
-        runtimeSpec: {
-          variant: spec.variant,
-          accelerator: spec.accelerator,
-          shape: spec.shape,
+      let op = await colabRequest(
+        'POST',
+        '/v1beta/runtimes',
+        {
+          runtimeSpec: {
+            variant: spec.variant,
+            accelerator: spec.accelerator,
+            shape: spec.shape,
+          },
         },
-      });
+        { accountId }
+      );
 
       if (op.name && !op.done) {
-        queueState.status_text = `第 ${attempt} 次：正在等待机房分配...`;
+        queueState.status_text = `[${accLabel}] 第 ${attempt} 次：正在等待机房分配...`;
         notifyStateChanged();
-        op = await waitOperation(op.name, runId);
+        op = await waitOperation(op.name, runId, accountId);
         if (op.cancelled) return;
       }
 
       if (op.error) {
         const msg = op.error.message || '当前机房暂无空闲算力';
         queueState.last_error = msg;
-        pushLog(`第 ${attempt} 次未抢到：${msg}`, 'warn');
+        pushLog(`[${accLabel}] 第 ${attempt} 次未抢到：${msg}`, 'warn');
         currentInterval = baseInterval;
       } else {
         const acquired = op.response || op;
         const optimisticRt = buildOptimisticRuntime(acquired, spec);
         queueState.acquired_runtime = acquired;
         queueState.running = false;
-        queueState.status_text = '已成功抢到算力';
-        upsertOptimisticRuntime(optimisticRt);
-        pushLog(`第 ${attempt} 次成功分配：${accelLabel} (${shapeLabel})`, 'success');
-        refreshAfterAcquire(optimisticRt).catch(() => {});
+        queueState.status_text = `[${accLabel}] 已成功抢到算力`;
+        upsertOptimisticRuntime(optimisticRt, accountId);
+        pushLog(`[${accLabel}] 第 ${attempt} 次成功分配：${accelLabel} (${shapeLabel})`, 'success');
+        refreshAfterAcquire(optimisticRt, accountId).catch(() => {});
         return;
       }
     } catch (err) {
@@ -1062,22 +1438,22 @@ async function runSniperLoop(spec, baseInterval, runId) {
       queueState.last_error = msg;
       if (err.status === 401) {
         queueState.running = false;
-        queueState.status_text = '登录失效，已停止';
-        pushLog('OAuth 凭证已失效，队列自动停止。', 'error');
+        queueState.status_text = `[${accLabel}] 登录失效，已停止`;
+        pushLog(`[${accLabel}] OAuth 凭证已失效，队列自动停止。`, 'error');
         return;
       }
       if (err.status === 429) {
         currentInterval = Math.min(currentInterval * 2, 180);
-        pushLog(`触发限流 (429)，退避至 ${currentInterval}s 后重试`, 'warn');
+        pushLog(`[${accLabel}] 触发限流 (429)，退避至 ${currentInterval}s 后重试`, 'warn');
       } else {
-        pushLog(`第 ${attempt} 次失败：${msg}`, 'warn');
+        pushLog(`[${accLabel}] 第 ${attempt} 次失败：${msg}`, 'warn');
         currentInterval = baseInterval;
       }
     }
 
     for (let s = currentInterval; s > 0; s--) {
       if (!queueState.running || queueState.runId !== runId) return;
-      queueState.status_text = `等待下一次重试 (${s}s)`;
+      queueState.status_text = `[${accLabel}] 等待下一次重试 (${s}s)`;
       notifyStateChanged();
       await sleep(1000);
     }
@@ -1086,27 +1462,76 @@ async function runSniperLoop(spec, baseInterval, runId) {
 
 // ==================== 共享状态、实时广播与业务处理器 ====================
 
+function formatTierCode(sub = {}) {
+  const raw = String(sub.tier || sub.subscriptionTier || sub.plan || '').toUpperCase();
+  if (raw.includes('PRO_PLUS') || raw.includes('PRO+')) return 'PRO+';
+  if (raw.includes('PRO')) return 'PRO';
+  if (raw.includes('FREE')) return 'FREE';
+  return raw || '';
+}
+
+function buildAccountsSummary(store = loadAccountsStore()) {
+  const activeId = store.active_account_id;
+  return store.accounts.map((acc) => {
+    const rt = getAccountRuntime(acc.id);
+    const snap = rt.lastOverviewSnapshot;
+    const sum = rt.lastSummary;
+    const ccu = sum?.ccu_info || snap?.ccu_info || rt.lastCcuInfo || null;
+    const sub = sum?.subscription || snap?.subscription || {};
+    const runtimes = sum?.runtimes ?? snap?.runtimes ?? [];
+    const usable = hasUsableAccountToken(acc);
+    return {
+      id: acc.id,
+      email: acc.email,
+      label: acc.label || deriveAccountLabel(acc.email),
+      active: acc.id === activeId,
+      authenticated: usable,
+      has_balance_scope: String(acc.scope || '').includes('userinfo.email'),
+      tier: formatTierCode(sub),
+      subscription_tier: sub.subscriptionTier || sub.tier || sub.plan || '',
+      balance: ccu?.ok && ccu.balance != null ? Number(ccu.balance) : null,
+      hourly_rate: ccu?.ok && ccu.hourly_rate != null ? Number(ccu.hourly_rate) : null,
+      assignments_count: ccu?.ok && ccu.assignments_count != null ? Number(ccu.assignments_count) : null,
+      active_runtimes: Array.isArray(runtimes) ? runtimes.length : 0,
+      needs_reauth: Boolean(sum?.needs_reauth ?? snap?.needs_reauth ?? !usable),
+      error: sum?.error || '',
+      fetched_at: sum?.fetched_at || snap?.fetched_at || '',
+    };
+  });
+}
+
+function buildActiveAccountMeta(store = loadAccountsStore()) {
+  const active = getActiveAccount(store);
+  if (!active) return null;
+  return {
+    id: active.id,
+    email: active.email,
+    label: active.label || deriveAccountLabel(active.email),
+  };
+}
+
 function buildSyncSnapshot() {
   const cfg = loadConfig();
-  const tokenObj = loadToken();
-  const hasUsableToken = Boolean(
-    tokenObj?.access_token &&
-      (tokenObj.refresh_token || (tokenObj.expiry_date && Date.now() < tokenObj.expiry_date))
-  );
+  const store = loadAccountsStore();
+  const active = getActiveAccount(store);
+  const rt = active ? getAccountRuntime(active.id) : null;
+  const hasUsableToken = hasUsableAccountToken(active);
   return {
     ok: true,
     version: syncVersion,
     authenticated: hasUsableToken,
-    has_balance_scope: String(tokenObj?.scope || '').includes('userinfo.email'),
+    has_balance_scope: String(active?.scope || '').includes('userinfo.email'),
     has_client_id: Boolean(cfg.client_id),
     client_id_preview: cfg.client_id ? `${cfg.client_id.slice(0, 14)}...` : '',
     quota_project_id: cfg.quota_project_id,
+    active_account: buildActiveAccountMeta(store),
+    accounts: buildAccountsSummary(store),
     login_state: authState.status,
     login_error: authState.error,
     auth_url: authState.status === 'pending' ? authState.authUrl : '',
     keep_alive_enabled: keepAliveEnabled,
     keep_alive_stats: keepAliveStats,
-    overview: lastOverviewSnapshot,
+    overview: rt?.lastOverviewSnapshot || null,
     queue: queueState,
     ui_prefs: uiPrefs,
   };
@@ -1126,15 +1551,18 @@ function notifyStateChanged() {
 
 async function getStatusPayload() {
   const cfg = loadConfig();
-  const token = await getValidAccessToken();
-  const tokenObj = loadToken();
+  const store = loadAccountsStore();
+  const active = getActiveAccount(store);
+  const token = active ? await getValidAccessToken(active.id) : null;
   return {
     ok: true,
     authenticated: Boolean(token),
-    has_balance_scope: String(tokenObj?.scope || '').includes('userinfo.email'),
+    has_balance_scope: String(active?.scope || '').includes('userinfo.email'),
     has_client_id: Boolean(cfg.client_id),
     client_id_preview: cfg.client_id ? `${cfg.client_id.slice(0, 14)}...` : '',
     quota_project_id: cfg.quota_project_id,
+    active_account: buildActiveAccountMeta(store),
+    accounts: buildAccountsSummary(store),
     login_state: authState.status,
     login_error: authState.error,
     auth_url: authState.status === 'pending' ? authState.authUrl : '',
@@ -1145,19 +1573,130 @@ async function getStatusPayload() {
   };
 }
 
-async function getOverviewPayload({ manual = false } = {}) {
-  if (lastPermOrAuthError || manual) {
-    await getValidAccessToken({
-      forceRefresh: lastPermOrAuthError,
+async function fetchAccountSummaryOnly(acc) {
+  if (!acc) return;
+  const rt = getAccountRuntime(acc.id);
+  const token = await getValidAccessToken(acc.id);
+  if (!token) {
+    rt.lastSummary = {
+      subscription: {},
+      ccu_info: { ok: false, needs_reauth: true, error: '未登录' },
+      runtimes: [],
+      needs_reauth: true,
+      error: '尚未登录或凭证已过期',
+      fetched_at: new Date().toISOString(),
+    };
+    return;
+  }
+
+  const [subRes, rtRes, ccuRes] = await Promise.allSettled([
+    colabRequest('GET', '/v1beta/subscription', null, { accountId: acc.id }),
+    colabRequest('GET', '/v1beta/runtimes', null, { accountId: acc.id }),
+    fetchCcuInfo({ accountId: acc.id }),
+  ]);
+
+  const errors = [];
+  const subscription = subRes.status === 'fulfilled' ? subRes.value : (errors.push(subRes.reason?.message || '订阅查询失败'), {});
+  const runtimes = rtRes.status === 'fulfilled' ? rtRes.value.runtimes || [] : (errors.push(rtRes.reason?.message || '实例查询失败'), []);
+  const ccuInfo = ccuRes.status === 'fulfilled' ? ccuRes.value : { ok: false, error: ccuRes.reason?.message || '查询余额失败' };
+  const needsReauth = errors.some((e) => /insufficient authentication scopes|401/i.test(e));
+
+  rt.lastSummary = {
+    subscription,
+    ccu_info: ccuInfo,
+    runtimes,
+    needs_reauth: needsReauth,
+    error: errors.join(' | '),
+    fetched_at: new Date().toISOString(),
+  };
+
+  if (rt.lastOverviewSnapshot) {
+    const prevMap = new Map(
+      (Array.isArray(rt.lastOverviewSnapshot.runtimes) ? rt.lastOverviewSnapshot.runtimes : [])
+        .filter((item) => item?.name)
+        .map((item) => [item.name, item])
+    );
+    const mergedRuntimes = runtimes.map((item) => {
+      const prevItem = prevMap.get(item?.name);
+      const cached = item?.name ? rt.runtimeMetricsCache.get(item.name) : null;
+      return {
+        ...item,
+        jupyterStatus: item.jupyterStatus || prevItem?.jupyterStatus || cached?.jupyterStatus || null,
+        resources: item.resources || prevItem?.resources || cached?.resources || null,
+      };
+    });
+    rt.lastOverviewSnapshot = {
+      ...rt.lastOverviewSnapshot,
+      subscription,
+      ccu_info: ccuInfo,
+      runtimes: mergedRuntimes,
+      fetched_at: rt.lastSummary.fetched_at,
+    };
+  }
+}
+
+let summarySweepInFlight = null;
+
+async function refreshOtherAccountSummaries(excludeId, { force = false } = {}) {
+  if (summarySweepInFlight) return await summarySweepInFlight;
+  summarySweepInFlight = (async () => {
+    const store = loadAccountsStore();
+    const others = store.accounts.filter((a) => a.id !== excludeId);
+    for (let i = 0; i < others.length; i++) {
+      const acc = others[i];
+      const rt = getAccountRuntime(acc.id);
+      const lastTs = rt.lastSummary?.fetched_at ? new Date(rt.lastSummary.fetched_at).getTime() : 0;
+      const stale = !lastTs || Date.now() - lastTs > 45_000;
+      if (!force && !stale) continue;
+      if (i > 0) await sleep(250);
+      await fetchAccountSummaryOnly(acc).catch(() => {});
+    }
+    notifyStateChanged();
+  })().finally(() => {
+    summarySweepInFlight = null;
+  });
+  return await summarySweepInFlight;
+}
+
+async function getOverviewPayload({ manual = false, accountId = null } = {}) {
+  const store = loadAccountsStore();
+  const acc = resolveAccount(accountId, store);
+  if (!acc) {
+    return {
+      ok: true,
+      account_id: '',
+      account_email: '',
+      account_label: '',
+      active_account: null,
+      accounts: [],
+      subscription: {},
+      ccu_info: { ok: false, needs_reauth: true, has_scope: false, error: '未登录' },
+      runtimes: [],
+      specs: [],
+      errors: ['尚未登录或凭证已过期，请先完成 Google OAuth 登录。'],
+      needs_reauth: false,
+      perm_pending: false,
+      fetched_at: new Date().toISOString(),
+      keep_alive_enabled: keepAliveEnabled,
+      keep_alive_stats: keepAliveStats,
+      ui_prefs: uiPrefs,
+      sync_version: syncVersion,
+    };
+  }
+
+  const rt = getAccountRuntime(acc.id);
+  if (rt.lastPermOrAuthError || manual) {
+    await getValidAccessToken(acc.id, {
+      forceRefresh: rt.lastPermOrAuthError,
       minRefreshGapMs: manual ? 1500 : 12_000,
     });
   }
 
   const [subRes, rtRes, specRes, ccuRes] = await Promise.allSettled([
-    colabRequest('GET', '/v1beta/subscription'),
-    colabRequest('GET', '/v1beta/runtimes'),
-    colabRequest('GET', '/v1beta/runtimespecs'),
-    fetchCcuInfo(),
+    colabRequest('GET', '/v1beta/subscription', null, { accountId: acc.id }),
+    colabRequest('GET', '/v1beta/runtimes', null, { accountId: acc.id }),
+    colabRequest('GET', '/v1beta/runtimespecs', null, { accountId: acc.id }),
+    fetchCcuInfo({ accountId: acc.id }),
   ]);
 
   const errors = [];
@@ -1170,7 +1709,7 @@ async function getOverviewPayload({ manual = false } = {}) {
     rtRes.status === 'fulfilled'
       ? rtRes.value.runtimes || []
       : (rawReasons.push(rtRes.reason), errors.push(`实例: ${rtRes.reason.message}`), []);
-  const runtimes = await enrichRuntimesWithStatus(rawRuntimes);
+  const runtimes = await enrichRuntimesWithStatus(rawRuntimes, { accountId: acc.id });
   const specs =
     specRes.status === 'fulfilled'
       ? (specRes.value.runtimeSpecs || specRes.value.specs || []).map(normalizeSpec)
@@ -1183,7 +1722,7 @@ async function getOverviewPayload({ manual = false } = {}) {
   const hasPermError =
     rawReasons.some((r) => r?.status === 401 || r?.status === 403) ||
     errors.some((e) => /PERMISSION_DENIED|UNAUTHENTICATED/i.test(e));
-  lastPermOrAuthError = hasPermError;
+  rt.lastPermOrAuthError = hasPermError;
 
   const needsScopeReauth = errors.some((e) => /insufficient authentication scopes/i.test(e));
   const needsApiEnable = errors.some((e) => /has not been used in project|it is disabled/i.test(e));
@@ -1199,8 +1738,12 @@ async function getOverviewPayload({ manual = false } = {}) {
     ];
   }
 
+  const fetchedAt = new Date().toISOString();
   const payload = {
     ok: true,
+    account_id: acc.id,
+    account_email: acc.email,
+    account_label: acc.label || deriveAccountLabel(acc.email),
     subscription,
     ccu_info: ccuInfo,
     runtimes,
@@ -1208,14 +1751,35 @@ async function getOverviewPayload({ manual = false } = {}) {
     errors: finalErrors,
     needs_reauth: needsScopeReauth,
     perm_pending: hasPermError && !needsScopeReauth,
-    fetched_at: new Date().toISOString(),
+    fetched_at: fetchedAt,
     keep_alive_enabled: keepAliveEnabled,
     keep_alive_stats: keepAliveStats,
     ui_prefs: uiPrefs,
   };
-  lastOverviewSnapshot = payload;
+  rt.lastOverviewSnapshot = payload;
+  rt.lastSummary = {
+    subscription,
+    ccu_info: ccuInfo,
+    runtimes,
+    needs_reauth: needsScopeReauth,
+    error: finalErrors.join(' | '),
+    fetched_at: fetchedAt,
+  };
+
+  if (manual) {
+    await refreshOtherAccountSummaries(acc.id, { force: true });
+  } else {
+    refreshOtherAccountSummaries(acc.id, { force: false }).catch(() => {});
+  }
+
+  const freshStore = loadAccountsStore();
   notifyStateChanged();
-  return { ...payload, sync_version: syncVersion };
+  return {
+    ...payload,
+    active_account: buildActiveAccountMeta(freshStore),
+    accounts: buildAccountsSummary(freshStore),
+    sync_version: syncVersion,
+  };
 }
 
 // ==================== 共享业务处理器（原生窗口 + 概览嵌入共用） ====================
@@ -1282,29 +1846,77 @@ const apiHandlers = {
     notifyStateChanged();
     return { ok: true, quota_project_id: next.quota_project_id, has_client_id: Boolean(next.client_id) };
   },
-  async 'auth.login'() {
+  async 'auth.login'(data = {}) {
     try {
-      const { authUrl } = await startOAuthFlow();
+      const { authUrl } = await startOAuthFlow(data || {});
       notifyStateChanged();
       return { ok: true, status: 'pending', auth_url: authUrl };
     } catch (err) {
       return { ok: false, error: err.message || String(err) };
     }
   },
-  async 'auth.logout'() {
-    queueState.running = false;
-    queueState.runId += 1;
-    stopPendingOAuthServer();
-    lastCcuInfo = null;
-    lastOverviewSnapshot = null;
-    lastPermOrAuthError = false;
-    clearToken();
+  async 'auth.logout'(data = {}) {
+    const rawHint = data?.account_id || data?.account || null;
+    const explicitHint = String(rawHint || '').trim();
+    const { removed, store } = removeAccount(explicitHint || null);
+    if (explicitHint && !removed) {
+      return { ok: false, error: `未找到目标账号: ${explicitHint}` };
+    }
+    if (removed && queueState.running && queueState.account_id === removed.id) {
+      queueState.running = false;
+      queueState.runId += 1;
+      queueState.status_text = `[${removed.label}] 账号已退出`;
+    }
+    if (store.accounts.length === 0) {
+      stopPendingOAuthServer();
+    }
     notifyStateChanged();
-    return { ok: true };
+    return { ok: true, removed: removed ? removed.id : null, active_account: buildActiveAccountMeta(store), accounts: buildAccountsSummary(store) };
+  },
+  async 'accounts.list'() {
+    const store = loadAccountsStore();
+    return { ok: true, active_account: buildActiveAccountMeta(store), accounts: buildAccountsSummary(store) };
+  },
+  async 'accounts.switch'(data = {}) {
+    const hint = String(data?.account_id || data?.account || '').trim();
+    if (!hint) {
+      return { ok: false, error: '请指定目标账号' };
+    }
+    const switched = setActiveAccount(hint);
+    if (!switched) {
+      return { ok: false, error: `未找到目标账号: ${hint}` };
+    }
+    notifyStateChanged();
+    if (data?.refresh !== false) {
+      return await getOverviewPayload({ manual: Boolean(data?.manual), accountId: switched.id });
+    }
+    const store = loadAccountsStore();
+    return {
+      ok: true,
+      active_account: buildActiveAccountMeta(store),
+      accounts: buildAccountsSummary(store),
+      sync_version: syncVersion,
+    };
+  },
+  async 'accounts.remove'(data = {}) {
+    return await apiHandlers['auth.logout'](data);
+  },
+  async 'accounts.label'(data = {}) {
+    const hint = data?.account_id || data?.account || '';
+    const newLabel = String(data?.label || '').trim();
+    if (!newLabel) return { ok: false, error: '账号别名不能为空' };
+    const store = loadAccountsStore();
+    const target = resolveAccount(hint, store);
+    if (!target) return { ok: false, error: `未找到目标账号: ${hint}` };
+    upsertAccount({ ...target, label: newLabel }, { setActive: false });
+    notifyStateChanged();
+    const fresh = loadAccountsStore();
+    return { ok: true, active_account: buildActiveAccountMeta(fresh), accounts: buildAccountsSummary(fresh) };
   },
   async overview(data = {}) {
     try {
-      return await getOverviewPayload({ manual: Boolean(data?.manual) });
+      const hint = data?.account || data?.account_id || null;
+      return await getOverviewPayload({ manual: Boolean(data?.manual), accountId: hint });
     } catch (err) {
       return { ok: false, error: err.message || String(err) };
     }
@@ -1316,19 +1928,52 @@ const apiHandlers = {
         saveConfig({ keep_alive_enabled: keepAliveEnabled });
         logSidecar('info', 'keepalive', `keepAliveEnabled updated to ${keepAliveEnabled}`);
       }
-      const rtRes = await colabRequest('GET', '/v1beta/runtimes').catch(() => ({ runtimes: [] }));
+      const hint = data?.account || data?.account_id || null;
+      const store = loadAccountsStore();
+      const targetList = hint
+        ? [resolveAccount(hint, store)].filter(Boolean)
+        : store.accounts;
+      if (hint && targetList.length === 0) {
+        return { ok: false, error: `未找到目标账号: ${hint}` };
+      }
       const shouldPing = data.trigger === true || (data.trigger !== false && keepAliveEnabled);
-      const runtimes = await enrichRuntimesWithStatus(rtRes.runtimes || [], { triggerKeepAlive: shouldPing });
-      if (lastOverviewSnapshot) {
-        lastOverviewSnapshot = {
-          ...lastOverviewSnapshot,
-          runtimes,
-          keep_alive_enabled: keepAliveEnabled,
-          keep_alive_stats: keepAliveStats,
-        };
+      const activeAcc = getActiveAccount(store);
+      let activeRuntimes = [];
+      let totalRuntimes = 0;
+      for (const acc of targetList) {
+        const tok = await getValidAccessToken(acc.id);
+        if (!tok) continue;
+        const rtRes = await colabRequest('GET', '/v1beta/runtimes', null, { accountId: acc.id }).catch(() => ({ runtimes: [] }));
+        const enriched = await enrichRuntimesWithStatus(rtRes.runtimes || [], { triggerKeepAlive: shouldPing, accountId: acc.id });
+        totalRuntimes += enriched.length;
+        const accRt = getAccountRuntime(acc.id);
+        if (accRt.lastOverviewSnapshot) {
+          accRt.lastOverviewSnapshot = {
+            ...accRt.lastOverviewSnapshot,
+            runtimes: enriched,
+            keep_alive_enabled: keepAliveEnabled,
+            keep_alive_stats: keepAliveStats,
+          };
+        }
+        if (accRt.lastSummary) {
+          accRt.lastSummary = { ...accRt.lastSummary, runtimes: enriched };
+        }
+        if ((hint && targetList.length === 1) || acc.id === activeAcc?.id) {
+          activeRuntimes = enriched;
+        }
+      }
+      if (!hint) {
+        keepAliveStats.active_runtimes = totalRuntimes;
       }
       notifyStateChanged();
-      return { ok: true, keep_alive_enabled: keepAliveEnabled, keep_alive_stats: keepAliveStats, runtimes, sync_version: syncVersion };
+      return {
+        ok: true,
+        keep_alive_enabled: keepAliveEnabled,
+        keep_alive_stats: keepAliveStats,
+        runtimes: activeRuntimes,
+        accounts: buildAccountsSummary(),
+        sync_version: syncVersion,
+      };
     } catch (err) {
       return { ok: false, error: err.message || String(err) };
     }
@@ -1337,24 +1982,37 @@ const apiHandlers = {
     try {
       const raw = String(data.name || '').trim();
       if (!raw) return { ok: false, error: '缺少实例名称' };
+      const hint = data?.account || data?.account_id || null;
+      const acc = resolveAccount(hint);
+      if (!acc) return { ok: false, error: hint ? `未找到目标账号: ${hint}` : '尚未登录 Google 账号' };
       const name = raw.startsWith('runtimes/') ? raw : `runtimes/${raw}`;
-      await colabRequest('DELETE', `/v1beta/${name}`);
-      logSidecar('info', 'runtime', `deleted runtime ${name}`);
-      if (lastOverviewSnapshot && Array.isArray(lastOverviewSnapshot.runtimes)) {
-        lastOverviewSnapshot = {
-          ...lastOverviewSnapshot,
-          runtimes: lastOverviewSnapshot.runtimes.filter((rt) => rt?.name !== name),
+      await colabRequest('DELETE', `/v1beta/${name}`, null, { accountId: acc.id });
+      logSidecar('info', 'runtime', `deleted runtime ${name} on account ${acc.label}`);
+      const accRt = getAccountRuntime(acc.id);
+      if (accRt.lastOverviewSnapshot && Array.isArray(accRt.lastOverviewSnapshot.runtimes)) {
+        accRt.lastOverviewSnapshot = {
+          ...accRt.lastOverviewSnapshot,
+          runtimes: accRt.lastOverviewSnapshot.runtimes.filter((rt) => rt?.name !== name),
+        };
+      }
+      if (accRt.lastSummary && Array.isArray(accRt.lastSummary.runtimes)) {
+        accRt.lastSummary = {
+          ...accRt.lastSummary,
+          runtimes: accRt.lastSummary.runtimes.filter((rt) => rt?.name !== name),
         };
       }
       notifyStateChanged();
-      return { ok: true, deleted: name, sync_version: syncVersion };
+      return { ok: true, account: acc.email, deleted: name, sync_version: syncVersion };
     } catch (err) {
       return { ok: false, error: err.message || String(err) };
     }
   },
   async 'queue.start'(data = {}) {
-    const token = await getValidAccessToken();
-    if (!token) return { ok: false, error: '请先登录 Google 账号' };
+    const hint = data?.account || data?.account_id || null;
+    const acc = resolveAccount(hint);
+    if (!acc) return { ok: false, error: hint ? `未找到目标账号: ${hint}` : '请先登录 Google 账号' };
+    const token = await getValidAccessToken(acc.id);
+    if (!token) return { ok: false, error: `账号 ${acc.label || acc.email} 尚未登录或凭证已过期` };
     const interval = Math.max(15, Math.min(300, Number(data.interval || 30)));
     const accelerator = normalizeAcceleratorInput(data.accelerator);
     const spec = {
@@ -1370,15 +2028,17 @@ const apiHandlers = {
     queueState.runId += 1;
     const runId = queueState.runId;
     queueState.running = true;
+    queueState.account_id = acc.id;
+    queueState.account_label = acc.label || deriveAccountLabel(acc.email);
     queueState.target = spec;
     queueState.interval = interval;
     queueState.attempts = 0;
     queueState.last_error = '';
     queueState.acquired_runtime = null;
-    queueState.status_text = '准备排队...';
+    queueState.status_text = `[${queueState.account_label}] 准备排队...`;
     notifyStateChanged();
-    runSniperLoop(spec, interval, runId).catch((e) => {
-      pushLog(`队列异常退出：${e.message}`, 'error');
+    runSniperLoop(spec, interval, runId, acc.id).catch((e) => {
+      pushLog(`[${queueState.account_label}] 队列异常退出：${e.message}`, 'error');
       queueState.running = false;
       notifyStateChanged();
     });
@@ -1737,8 +2397,12 @@ app.api('/api/sync', async (data = {}) => await apiHandlers.sync(data));
 app.api('/api/ui/prefs', async (data = {}) => await apiHandlers['ui.prefs'](data));
 app.api('/api/status', async () => await apiHandlers.status());
 app.api('/api/config/save', async (data = {}) => await apiHandlers['config.save'](data));
-app.api('/api/auth/login', async () => await apiHandlers['auth.login']());
-app.api('/api/auth/logout', async () => await apiHandlers['auth.logout']());
+app.api('/api/auth/login', async (data = {}) => await apiHandlers['auth.login'](data));
+app.api('/api/auth/logout', async (data = {}) => await apiHandlers['auth.logout'](data));
+app.api('/api/accounts/list', async () => await apiHandlers['accounts.list']());
+app.api('/api/accounts/switch', async (data = {}) => await apiHandlers['accounts.switch'](data));
+app.api('/api/accounts/remove', async (data = {}) => await apiHandlers['accounts.remove'](data));
+app.api('/api/accounts/label', async (data = {}) => await apiHandlers['accounts.label'](data));
 app.api('/api/overview', async (data = {}) => await apiHandlers.overview(data));
 app.api('/api/runtime/keepalive', async (data = {}) => await apiHandlers['runtime.keepalive'](data));
 app.api('/api/runtime/delete', async (data = {}) => await apiHandlers['runtime.delete'](data));
@@ -1792,7 +2456,8 @@ app.api('/api/ai/status', async () => {
 });
 
 app.api('/api/ai/overview', async (data = {}) => {
-  const overview = await apiHandlers.overview({ manual: data?.manual !== false });
+  const hint = data?.account || data?.account_id || null;
+  const overview = await apiHandlers.overview({ manual: data?.manual !== false, account: hint });
   return {
     ...overview,
     keep_alive_stats: keepAliveStats,
@@ -1800,10 +2465,20 @@ app.api('/api/ai/overview', async (data = {}) => {
   };
 });
 
-app.api('/api/ai/specs', async () => {
-  const specRes = await colabRequest('GET', '/v1beta/runtimespecs');
-  const specs = (specRes.runtimeSpecs || specRes.specs || []).map(normalizeSpec);
-  return { ok: true, specs };
+app.api('/api/ai/accounts/list', async () => await apiHandlers['accounts.list']());
+app.api('/api/ai/accounts/switch', async (data = {}) => await apiHandlers['accounts.switch'](data));
+
+app.api('/api/ai/specs', async (data = {}) => {
+  try {
+    const hint = data?.account || data?.account_id || null;
+    const acc = resolveAccount(hint);
+    if (!acc) return { ok: false, error: hint ? `未找到目标账号: ${hint}` : '尚未登录 Google 账号' };
+    const specRes = await colabRequest('GET', '/v1beta/runtimespecs', null, { accountId: acc.id });
+    const specs = (specRes.runtimeSpecs || specRes.specs || []).map(normalizeSpec);
+    return { ok: true, account: acc.email, account_label: acc.label, specs };
+  } catch (err) {
+    return { ok: false, error: err.message || String(err) };
+  }
 });
 
 app.api('/api/ai/queue/start', async (data = {}) => {

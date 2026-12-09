@@ -58,7 +58,7 @@ const TOOLS = [
   {
     name: 'colab_panel_overview',
     description:
-      '获取 Colab 算力面板完整概览：订阅等级、精确剩余 CU 余额、当前活跃实例（含 RAM/GPU/空闲状态）、可用算力规格、后台保活状态及排队抢算力实时进度。',
+      '获取 Colab 算力面板完整概览：所有已连接账号摘要、订阅等级、精确剩余 CU 余额、当前活跃实例（含 RAM/GPU/空闲状态）、可用算力规格、后台保活状态及排队抢算力实时进度。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -66,15 +66,37 @@ const TOOLS = [
           type: 'boolean',
           description: '是否强制刷新 OAuth Token 与最新状态，默认 true。',
         },
+        account: {
+          type: 'string',
+          description: '可选：目标账号邮箱或自定义别名，留空则使用当前激活账号。',
+        },
+      },
+    },
+  },
+  {
+    name: 'colab_accounts_switch',
+    description: '列出所有已配置 Colab 账号的实时 CU 余额摘要，或切换当前激活账号。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        account: {
+          type: 'string',
+          description: '可选：要切换到的账号邮箱或自定义别名；留空则仅列出所有账号状态。',
+        },
       },
     },
   },
   {
     name: 'colab_panel_specs',
-    description: '列出当前 Colab 账号可申请的所有 GPU / TPU / CPU 算力规格（variant, accelerator, shape）。',
+    description: '列出当前或指定 Colab 账号可申请的所有 GPU / TPU / CPU 算力规格（variant, accelerator, shape）。',
     inputSchema: {
       type: 'object',
-      properties: {},
+      properties: {
+        account: {
+          type: 'string',
+          description: '可选：目标账号邮箱或别名，留空则使用当前激活账号。',
+        },
+      },
     },
   },
   {
@@ -101,6 +123,10 @@ const TOOLS = [
           type: 'number',
           description: '重试间隔秒数（15~300），默认 30 秒。',
         },
+        account: {
+          type: 'string',
+          description: '可选：绑定执行抢算力的账号邮箱或别名，留空则使用当前激活账号。',
+        },
       },
       required: ['accelerator'],
     },
@@ -123,7 +149,7 @@ const TOOLS = [
   },
   {
     name: 'colab_runtime_keepalive',
-    description: '开启/关闭后台自动保活，或立即对当前所有活跃 Colab 实例执行一次保活续期（含 Kernel WebSocket 轻量心跳）。',
+    description: '开启/关闭后台自动保活，或立即对全部或指定账号活跃 Colab 实例执行一次保活续期（含 Kernel WebSocket 轻量心跳）。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -134,6 +160,10 @@ const TOOLS = [
         trigger: {
           type: 'boolean',
           description: '是否立即触发一次保活请求，默认 true。',
+        },
+        account: {
+          type: 'string',
+          description: '可选：指定单个账号邮箱或别名，留空则遍历所有已登录账号。',
         },
       },
     },
@@ -148,6 +178,10 @@ const TOOLS = [
           type: 'string',
           description: '实例名称，如 runtimes/xxx 或 xxx。',
         },
+        account: {
+          type: 'string',
+          description: '可选：实例所属账号邮箱或别名，留空则使用当前激活账号。',
+        },
       },
       required: ['name'],
     },
@@ -157,15 +191,24 @@ const TOOLS = [
 async function handleToolCall(name, args = {}) {
   switch (name) {
     case 'colab_panel_overview':
-      return await callSidecar('/api/ai/overview', { manual: args.manual !== false });
+      return await callSidecar('/api/ai/overview', {
+        manual: args.manual !== false,
+        ...(args.account ? { account: args.account } : {}),
+      });
+    case 'colab_accounts_switch':
+      if (args.account) {
+        return await callSidecar('/api/ai/accounts/switch', { account: args.account, refresh: true });
+      }
+      return await callSidecar('/api/ai/accounts/list', {});
     case 'colab_panel_specs':
-      return await callSidecar('/api/ai/specs', {});
+      return await callSidecar('/api/ai/specs', args.account ? { account: args.account } : {});
     case 'colab_sniper_start':
       return await callSidecar('/api/ai/queue/start', {
         accelerator: args.accelerator,
         shape: args.shape || 'STANDARD',
         variant: args.variant || 'DEFAULT',
         interval: args.interval || 30,
+        ...(args.account ? { account: args.account } : {}),
       });
     case 'colab_sniper_stop':
       return await callSidecar('/api/ai/queue/stop', {});
@@ -175,9 +218,13 @@ async function handleToolCall(name, args = {}) {
       return await callSidecar('/api/ai/runtime/keepalive', {
         ...(typeof args.enabled === 'boolean' ? { enabled: args.enabled } : {}),
         trigger: args.trigger !== false,
+        ...(args.account ? { account: args.account } : {}),
       });
     case 'colab_runtime_delete':
-      return await callSidecar('/api/ai/runtime/delete', { name: args.name });
+      return await callSidecar('/api/ai/runtime/delete', {
+        name: args.name,
+        ...(args.account ? { account: args.account } : {}),
+      });
     default:
       throw new Error(`Unknown tool: ${name}`);
   }
