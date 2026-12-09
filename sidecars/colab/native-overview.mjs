@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const INJECTED_SCRIPT_VERSION = '1.13.2-multi';
+export const INJECTED_SCRIPT_VERSION = '1.13.3-multi';
 
 export function getDevToolsPortFile() {
   if (process.env.ANTIGRAVITY_CDP_PORT_FILE) return process.env.ANTIGRAVITY_CDP_PORT_FILE;
@@ -1469,27 +1469,73 @@ export function buildInjectedScript(origin) {
   let anchorStrategy = '';
   let mountScheduled = false;
 
+  function isInteractiveOrToolbar(node) {
+    if (!node || node.nodeType !== 1) return true;
+    const tag = String(node.tagName || '').toUpperCase();
+    if (['BUTTON', 'A', 'INPUT', 'SELECT', 'TEXTAREA', 'SVG', 'PATH', 'SPAN', 'LABEL', 'HEADER', 'NAV'].includes(tag)) {
+      return true;
+    }
+    const role = String(node.getAttribute?.('role') || '').toLowerCase();
+    if (['button', 'menuitem', 'tab', 'toolbar', 'menubar', 'banner', 'navigation'].includes(role)) {
+      return true;
+    }
+    const tid = String(node.getAttribute?.('data-testid') || '').toLowerCase();
+    if (/(?:toggle|button|btn|trigger|icon|tab|toolbar|titlebar|header)/.test(tid)) {
+      return true;
+    }
+    if (node.closest?.('button, header, [role="toolbar"], [role="menubar"], [role="banner"]')) {
+      return true;
+    }
+    return false;
+  }
+
+  function isValidVerticalPanelContainer(container) {
+    if (!container || container.nodeType !== 1) return false;
+    if (container === document.body || container === document.documentElement) return false;
+    if (isInteractiveOrToolbar(container)) return false;
+    const cs = window.getComputedStyle?.(container);
+    if (cs) {
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      if ((cs.display === 'flex' || cs.display === 'inline-flex') && cs.flexDirection && cs.flexDirection.startsWith('row')) {
+        return false;
+      }
+    }
+    const rect = container.getBoundingClientRect?.();
+    if (rect && (rect.width < 140 || rect.height < 80)) {
+      return false;
+    }
+    return true;
+  }
+
   function findOverviewMountContainer() {
     const primary = document.querySelector('[data-testid="overview-panel"]');
-    if (primary) {
-      return { container: primary.parentElement || primary, strategy: 'testid:overview-panel' };
-    }
-    const fuzzySelectors = [
-      ['[data-testid*="overview"][data-testid*="panel"]', 'testid:fuzzy-overview-panel'],
-      ['[data-testid*="overview-sidebar"]', 'testid:overview-sidebar'],
-      ['aside[aria-label*="Overview" i], [role="complementary"][aria-label*="Overview" i]', 'aria:overview-en'],
-      ['aside[aria-label*="概览"], [role="complementary"][aria-label*="概览"]', 'aria:overview-zh'],
-    ];
-    for (const [sel, strategy] of fuzzySelectors) {
-      let hit = null;
-      try { hit = document.querySelector(sel); } catch {}
-      if (hit && (!mountEl || !mountEl.contains(hit))) {
-        return { container: hit.parentElement && strategy.startsWith('testid:') ? hit.parentElement : hit, strategy };
+    if (primary && !isInteractiveOrToolbar(primary)) {
+      const container = primary.parentElement || primary;
+      if (isValidVerticalPanelContainer(container)) {
+        return { container, strategy: 'testid:overview-panel' };
+      }
+      if (isValidVerticalPanelContainer(primary)) {
+        return { container: primary, strategy: 'testid:overview-panel-self' };
       }
     }
     const siblingSection = document.querySelector('[data-testid$="-overview-section"]:not([data-testid="colab-overview-section"])');
-    if (siblingSection?.parentElement?.parentElement) {
+    if (siblingSection?.parentElement?.parentElement && isValidVerticalPanelContainer(siblingSection.parentElement.parentElement)) {
       return { container: siblingSection.parentElement.parentElement, strategy: 'sibling:overview-section' };
+    }
+    const fallbackSelectors = [
+      ['aside[aria-label*="Overview" i], [role="complementary"][aria-label*="Overview" i]', 'aria:overview-en'],
+      ['aside[aria-label*="概览"], [role="complementary"][aria-label*="概览"]', 'aria:overview-zh'],
+      ['aside[data-testid*="overview-panel"], section[data-testid*="overview-panel"]', 'testid:semantic-overview-panel'],
+    ];
+    for (const [sel, strategy] of fallbackSelectors) {
+      let nodes;
+      try { nodes = document.querySelectorAll(sel); } catch { continue; }
+      for (const hit of nodes) {
+        if (!hit || (mountEl && mountEl.contains(hit)) || isInteractiveOrToolbar(hit)) continue;
+        if (isValidVerticalPanelContainer(hit)) {
+          return { container: hit, strategy };
+        }
+      }
     }
     return { container: null, strategy: '' };
   }
@@ -1499,6 +1545,9 @@ export function buildInjectedScript(origin) {
     const { container, strategy } = findOverviewMountContainer();
     if (!container) {
       anchorStrategy = '';
+      if (mountEl && mountEl.isConnected) {
+        mountEl.remove();
+      }
       return;
     }
     anchorStrategy = strategy;

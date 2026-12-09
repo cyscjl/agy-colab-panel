@@ -40,6 +40,8 @@ test('buildInjectedScript emits valid JavaScript with resilient mount, composer,
   assert.doesNotThrow(() => new vm.Script(source, { filename: 'native-overview-test.js' }));
   assert.match(source, new RegExp(INJECTED_SCRIPT_VERSION.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.ok(source.includes('findOverviewMountContainer'));
+  assert.ok(source.includes('isValidVerticalPanelContainer'));
+  assert.ok(source.includes('isInteractiveOrToolbar'));
   assert.ok(source.includes('findChatComposer'));
   assert.ok(source.includes('contenteditable'));
   assert.ok(source.includes('--cb-border: var(--border,'));
