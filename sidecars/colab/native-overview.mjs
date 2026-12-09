@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const INJECTED_SCRIPT_VERSION = '1.13.3-multi';
+export const INJECTED_SCRIPT_VERSION = '1.14.0';
 
 export function getDevToolsPortFile() {
   if (process.env.ANTIGRAVITY_CDP_PORT_FILE) return process.env.ANTIGRAVITY_CDP_PORT_FILE;
@@ -267,22 +267,6 @@ export function buildInjectedScript(origin) {
 
       .cb-err { padding: 6px 8px; border-radius: 6px; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.22); color: #f87171; font-size: 11px; line-height: 1.45; word-break: break-word; }
       .cb-toast { font-size: 10px; font-weight: 500; color: #4ade80; background: rgba(52, 211, 153, 0.12); padding: 1px 6px; border-radius: 4px; white-space: nowrap; }
-      .cb-acc-list { display: flex; flex-direction: column; gap: 5px; min-width: 0; max-width: 100%; }
-      .cb-acc-row { appearance: none; width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; text-align: left; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 7px; border: 1px solid color-mix(in srgb, var(--cb-border) 70%, transparent); background: color-mix(in srgb, var(--cb-fg) 2.5%, transparent); color: var(--cb-fg); font: inherit; cursor: pointer; transition: background 120ms ease, border-color 120ms ease; }
-      .cb-acc-row:hover { background: color-mix(in srgb, var(--cb-fg) 5.5%, transparent); border-color: color-mix(in srgb, var(--cb-fg) 18%, transparent); }
-      .cb-acc-row.active { border-color: rgba(59, 130, 246, 0.45); background: rgba(59, 130, 246, 0.06); cursor: default; }
-      .cb-acc-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; width: 100%; }
-      .cb-acc-name-wrap { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; overflow: hidden; }
-      .cb-acc-name { font-size: 11.5px; font-weight: 600; color: var(--cb-fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .cb-acc-cur { font-size: 9.5px; font-weight: 550; padding: 1px 5px; border-radius: 999px; background: rgba(59, 130, 246, 0.16); border: 1px solid rgba(59, 130, 246, 0.3); color: #60a5fa; flex-shrink: 0; white-space: nowrap; }
-      .cb-acc-cu { font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--cb-fg); flex-shrink: 0; white-space: nowrap; }
-      .cb-acc-cu.warn { color: #fbbf24; }
-      .cb-acc-sub { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; font-size: 10px; color: var(--cb-muted); }
-      .cb-acc-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-      .cb-seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; padding: 2px; border-radius: 6px; background: color-mix(in srgb, var(--cb-fg) 4%, transparent); border: 1px solid color-mix(in srgb, var(--cb-border) 72%, transparent); }
-      .cb-seg-btn { appearance: none; height: 22px; padding: 0 6px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--cb-muted); font: inherit; font-size: 10.5px; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .cb-seg-btn.active { background: color-mix(in srgb, var(--cb-fg) 10%, transparent); border-color: color-mix(in srgb, var(--cb-fg) 16%, transparent); color: var(--cb-fg); font-weight: 550; }
-      .cb-seg-btn:disabled { opacity: 0.42; cursor: default; }
     \`;
 
   const STORAGE_OPEN_KEY = 'colab-overview-sec-open';
@@ -322,9 +306,6 @@ export function buildInjectedScript(origin) {
     wasQueueRunning: false,
     accounts: [],
     activeAccount: null,
-    showAddAccount: false,
-    addOauthMode: 'custom',
-    addAccountError: '',
   };
 
   let mountEl = null;
@@ -770,45 +751,7 @@ export function buildInjectedScript(origin) {
           </div>\`
         : '';
 
-      if (state.showAddAccount) {
-        const canShared = Boolean(state.hasClientId);
-        const mode = canShared ? state.addOauthMode : 'custom';
-        bodyHtml = \`
-          <div class="cb-ov-body">
-            \${state.addAccountError ? \`<div class="cb-err">\${escapeHtml(state.addAccountError)}</div>\` : ''}
-            <div class="cb-surface">
-              <div class="cb-row">
-                <button type="button" class="cb-btn cb-btn-sm cb-btn-ghost" data-action="close-add-account" style="padding-left:2px;">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"></polyline></svg>
-                  <span>返回</span>
-                </button>
-                <span class="cb-muted" style="font-size:10.5px;font-weight:500;">添加 Google 账号</span>
-              </div>
-              <div class="cb-seg">
-                <button type="button" class="cb-seg-btn \${mode === 'custom' ? 'active' : ''}" data-action="set-add-mode" data-mode="custom">独立 JSON</button>
-                <button type="button" class="cb-seg-btn \${mode === 'shared' ? 'active' : ''}" data-action="set-add-mode" data-mode="shared" \${!canShared ? 'disabled' : ''}>复用默认</button>
-              </div>
-              <input class="cb-input" data-field="add-label" type="text" placeholder="账号别名 (可选，留空用邮箱前缀)" />
-              \${mode === 'custom' ? \`
-                <div class="cb-step-links">
-                  <a class="cb-step-chip" href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" target="_blank" rel="noopener noreferrer">1.启用API</a>
-                  <a class="cb-step-chip" href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">2.测试用户</a>
-                  <a class="cb-step-chip" href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener noreferrer">3.权限范围</a>
-                  <a class="cb-step-chip" href="https://console.cloud.google.com/apis/credentials/oauthclient" target="_blank" rel="noopener noreferrer">4.桌面凭证</a>
-                </div>
-                <textarea class="cb-textarea" data-field="add-secret-json" placeholder="粘贴该账号独立的 client_secret.json 全文"></textarea>
-                <input class="cb-input" data-field="add-project-id" type="text" placeholder="Quota Project ID (可选)" />
-              \` : \`
-                <div class="cb-muted" style="font-size:10.5px;line-height:1.45;">将复用默认凭证 (\${escapeHtml(state.clientIdPreview || '已配置')})；若新账号在独立 GCP 项目下，请切换左侧「独立 JSON」。</div>
-              \`}
-              <div class="cb-row" style="justify-content:flex-end;">
-                <button type="button" class="cb-btn cb-btn-sm" data-action="close-add-account">取消</button>
-                <button type="button" class="cb-btn cb-btn-sm cb-btn-primary" data-action="submit-add-account" \${state.loginState === 'pending' ? 'disabled' : ''}>\${state.loginState === 'pending' ? '授权中...' : '开始授权'}</button>
-              </div>
-            </div>
-          </div>
-        \`;
-      } else if (state.showSettings) {
+      if (state.showSettings) {
         bodyHtml = \`
           <div class="cb-ov-body">
             \${errHtml}
@@ -836,59 +779,44 @@ export function buildInjectedScript(origin) {
           </div>
         \`;
       } else {
+        let cuHeroHtml = '';
         let rateCaption = '';
-        if (state.authenticated && state.ccuInfo?.ok && Number(state.ccuInfo.hourly_rate || 0) > 0) {
-          const bal = Number(state.ccuInfo.balance || 0);
-          const rate = Number(state.ccuInfo.hourly_rate || 0);
-          const etaPart = bal > 0 ? \` · 约 \${(bal / rate).toFixed(1)}h\` : '';
-          rateCaption = \`\${rate.toFixed(2)} CU/h\${etaPart}\`;
+        if (state.authenticated) {
+          const ccu = state.ccuInfo;
+          if (ccu?.ok && ccu.balance != null) {
+            const bal = Number(ccu.balance);
+            const balStr = bal >= 100 ? bal.toFixed(1) : bal.toFixed(2);
+            const rate = Number(ccu.hourly_rate || 0);
+            const etaPart = rate > 0 && bal > 0 ? \` · 约 \${(bal / rate).toFixed(1)}h\` : '';
+            const tip = \`剩余计算单元: \${bal.toFixed(2)} CU | 消耗速率: \${rate.toFixed(2)} CU/h\${etaPart}\${ccu.stale ? ' (缓存)' : ''}\`;
+            cuHeroHtml = \`
+              <span class="cb-cu-val" title="\${escapeHtml(tip)}">
+                <span class="cb-cu-num \${bal < 10 ? 'warn' : ''}">\${escapeHtml(balStr)}</span>
+                <span class="cb-cu-unit">CU</span>
+              </span>
+            \`;
+            rateCaption = rate > 0 ? \`\${rate.toFixed(2)} CU/h\${etaPart}\` : '';
+          } else if (ccu?.needs_reauth || !state.hasBalanceScope) {
+            cuHeroHtml = \`<span class="cb-muted" title="请重新登录即可显示精确剩余 CU 余额">需重登查余额</span>\`;
+          } else if (ccu?.error) {
+            cuHeroHtml = \`<span class="cb-muted" title="\${escapeHtml(ccu.error)}">余额未返回</span>\`;
+          } else {
+            cuHeroHtml = \`<span class="cb-cu-val"><span class="cb-cu-num">--</span><span class="cb-cu-unit">CU</span></span>\`;
+          }
         }
-
-        const accListHtml = state.accounts.length > 0
-          ? \`<div class="cb-acc-list">\${state.accounts.map((acc) => {
-              const isAct = Boolean(acc.active);
-              const liveBal = isAct && state.ccuInfo?.ok && state.ccuInfo.balance != null ? Number(state.ccuInfo.balance) : acc.balance;
-              const balStr = !acc.authenticated
-                ? '需授权'
-                : (liveBal != null ? \`\${liveBal >= 100 ? liveBal.toFixed(1) : liveBal.toFixed(2)} CU\` : '--');
-              const balWarn = !acc.authenticated || (liveBal != null && liveBal < 10);
-              const rtNum = isAct ? (state.runtimes?.length || 0) : Number(acc.active_runtimes || 0);
-              const accTier = isAct && (state.subscription?.tier || state.subscription?.subscriptionTier)
-                ? tier
-                : { label: acc.tier || 'COLAB', tone: acc.tier === 'PRO+' ? 'proplus' : acc.tier === 'PRO' ? 'pro' : 'free' };
-              const subRight = [
-                acc.has_custom_oauth ? '独立凭证' : '',
-                rtNum > 0 ? \`\${rtNum}台运行\` : '',
-              ].filter(Boolean).join(' · ');
-              return \`<button type="button" class="cb-acc-row \${isAct ? 'active' : ''}" data-action="switch-account" data-account-id="\${escapeHtml(acc.id)}" title="\${escapeHtml(acc.email || acc.label)}">
-                <div class="cb-acc-top">
-                  <div class="cb-acc-name-wrap">
-                    <span class="cb-dot \${isAct ? (state.queue?.running ? 'queuing' : state.authenticated ? 'online' : '') : (acc.authenticated ? 'online' : '')}"></span>
-                    <span class="cb-acc-name">\${escapeHtml(acc.label || acc.email)}</span>
-                    <span class="cb-tier" data-tone="\${escapeHtml(accTier.tone)}">\${escapeHtml(accTier.label)}</span>
-                    \${isAct ? '<span class="cb-acc-cur">当前使用</span>' : ''}
-                  </div>
-                  <span class="cb-acc-cu \${balWarn ? 'warn' : ''}">\${escapeHtml(balStr)}</span>
-                </div>
-                <div class="cb-acc-sub">
-                  <span class="cb-acc-email">\${escapeHtml(acc.email || acc.id)}</span>
-                  \${subRight ? \`<span style="flex-shrink:0;">\${escapeHtml(subRight)}</span>\` : ''}
-                </div>
-              </button>\`;
-            }).join('')}</div>\`
-          : '';
 
         const heroRow = \`
           <div class="cb-hero">
             <div class="cb-row">
-              <div class="cb-left">
-                <span class="cb-muted" style="font-size:10.5px;font-weight:500;">\${state.accounts.length > 0 ? \`账号 (\${state.accounts.length})\` : (state.hasClientId ? '未登录 OAuth' : '需配置 OAuth')}</span>
+              <div class="cb-left" title="\${escapeHtml(state.activeAccount?.email || '')}">
+                <span class="cb-dot \${state.queue?.running ? 'queuing' : state.authenticated ? 'online' : ''}"></span>
+                \${state.authenticated
+                  ? \`\${cuHeroHtml}<span class="cb-tier" data-tone="\${tier.tone}">\${escapeHtml(tier.label)}</span>\`
+                  : \`<span class="cb-muted">\${state.hasClientId ? '未登录 OAuth' : '需配置 OAuth'}</span>\`
+                }
                 \${state.toastMsg ? \`<span class="cb-toast">\${escapeHtml(state.toastMsg)}</span>\` : ''}
               </div>
               <div style="display:flex;align-items:center;gap:2px;flex:none;">
-                <button type="button" class="cb-icon-btn" data-action="open-add-account" title="添加 Google 账号（支持独立 client_secret.json）" \${state.loginState === 'pending' ? 'disabled' : ''}>
-                  <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                </button>
                 <button type="button" class="cb-icon-btn \${state.loading ? 'spinning' : ''}" data-action="refresh" title="刷新算力与实例状态" \${state.loading || !state.authenticated ? 'disabled' : ''}>
                   <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
                 </button>
@@ -906,7 +834,6 @@ export function buildInjectedScript(origin) {
                 </div>
               </div>
             \` : ''}
-            \${accListHtml}
             \${rateCaption ? \`<div class="cb-muted" style="font-size:10.5px;">消耗速率 \${escapeHtml(rateCaption)}</div>\` : ''}
           </div>
         \`;
@@ -1169,7 +1096,6 @@ export function buildInjectedScript(origin) {
       writeOpen(state.open);
       render();
     } else if (action === 'toggle-settings') {
-      state.showAddAccount = false;
       state.showSettings = !state.showSettings;
       render();
     } else if (action === 'refresh') {
@@ -1208,88 +1134,6 @@ export function buildInjectedScript(origin) {
           syncAll({ refreshOverview: true });
         })
         .catch((err) => {
-          state.error = err.message;
-          render();
-        });
-    } else if (action === 'switch-account') {
-      const id = btn.getAttribute('data-account-id');
-      if (!id || id === state.activeAccount?.id) return;
-      const seq = ++switchReqSeq;
-      const nextMeta = state.accounts.find((a) => a.id === id) || null;
-      if (nextMeta) {
-        state.activeAccount = { id: nextMeta.id, email: nextMeta.email, label: nextMeta.label };
-        state.accounts = state.accounts.map((a) => ({ ...a, active: a.id === id }));
-        state.authenticated = Boolean(nextMeta.authenticated);
-        state.hasBalanceScope = Boolean(nextMeta.has_balance_scope);
-      }
-      clearActiveOverviewState();
-      state.loading = true;
-      render();
-      callHost('accounts.switch', { account_id: id, refresh: true })
-        .then((ov) => {
-          if (seq !== switchReqSeq) return;
-          if (ov?.ok === false) throw new Error(ov.error || '切换失败');
-          applyOverviewPayload(ov);
-          if (ov?.account_label) showToast(\`已切至 \${ov.account_label}\`);
-          return pollQueueStatus({ silent: true });
-        })
-        .catch((err) => {
-          if (seq !== switchReqSeq) return;
-          state.error = err.message;
-          render();
-        })
-        .finally(() => {
-          if (seq !== switchReqSeq) return;
-          state.loading = false;
-          render();
-        });
-    } else if (action === 'open-add-account') {
-      state.showSettings = false;
-      state.showAddAccount = true;
-      state.addAccountError = '';
-      state.addOauthMode = state.accounts.length > 0 || !state.hasClientId ? 'custom' : 'shared';
-      render();
-    } else if (action === 'close-add-account') {
-      state.showAddAccount = false;
-      state.addAccountError = '';
-      render();
-    } else if (action === 'set-add-mode') {
-      const m = btn.getAttribute('data-mode');
-      if (m === 'shared' && !state.hasClientId) return;
-      state.addOauthMode = m === 'shared' ? 'shared' : 'custom';
-      state.addAccountError = '';
-      render();
-    } else if (action === 'submit-add-account') {
-      const mode = state.hasClientId ? state.addOauthMode : 'custom';
-      const label = mountEl.querySelector('[data-field="add-label"]')?.value?.trim() || '';
-      const rawJson = mountEl.querySelector('[data-field="add-secret-json"]')?.value?.trim() || '';
-      const projId = mountEl.querySelector('[data-field="add-project-id"]')?.value?.trim() || '';
-      if (mode === 'custom' && !rawJson) {
-        state.addAccountError = '请粘贴该账号的 client_secret.json 全文（或切换「复用默认」）。';
-        render();
-        return;
-      }
-      state.addAccountError = '';
-      state.showAddAccount = false;
-      state.error = '';
-      state.loginState = 'pending';
-      render();
-      callHost('auth.login', {
-        mode: 'add',
-        oauth_mode: mode,
-        ...(label ? { label } : {}),
-        ...(mode === 'custom' && rawJson ? { raw_secret_json: rawJson } : {}),
-        ...(projId ? { quota_project_id: projId } : {}),
-      })
-        .then((res) => {
-          if (res.ok === false) throw new Error(res.error || '登录失败');
-          if (res.auth_url) state.authUrl = res.auth_url;
-          render();
-          clearTimeout(authPollTimer);
-          authPollTimer = setTimeout(() => syncAll({ refreshOverview: false, silent: true }), 1800);
-        })
-        .catch((err) => {
-          state.loginState = 'idle';
           state.error = err.message;
           render();
         });
@@ -1507,16 +1351,16 @@ export function buildInjectedScript(origin) {
     return true;
   }
 
+  let mountTimer = null;
+
   function findOverviewMountContainer() {
     const primary = document.querySelector('[data-testid="overview-panel"]');
     if (primary && !isInteractiveOrToolbar(primary)) {
       const container = primary.parentElement || primary;
-      if (isValidVerticalPanelContainer(container)) {
+      if (container && container !== document.body && !isInteractiveOrToolbar(container)) {
         return { container, strategy: 'testid:overview-panel' };
       }
-      if (isValidVerticalPanelContainer(primary)) {
-        return { container: primary, strategy: 'testid:overview-panel-self' };
-      }
+      return { container: primary, strategy: 'testid:overview-panel-self' };
     }
     const siblingSection = document.querySelector('[data-testid$="-overview-section"]:not([data-testid="colab-overview-section"])');
     if (siblingSection?.parentElement?.parentElement && isValidVerticalPanelContainer(siblingSection.parentElement.parentElement)) {
@@ -1542,6 +1386,16 @@ export function buildInjectedScript(origin) {
 
   function ensureMounted() {
     mountScheduled = false;
+    mountTimer = null;
+    // 热路径快速退出：已正确挂载在 overview-panel 同级容器内时，零布局查询直接返回
+    if (mountEl && mountEl.isConnected && mountEl.parentElement) {
+      if (anchorStrategy === 'testid:overview-panel' && mountEl.parentElement.querySelector(':scope > [data-testid="overview-panel"]')) {
+        return;
+      }
+      if (anchorStrategy === 'testid:overview-panel-self' && mountEl.parentElement.getAttribute?.('data-testid') === 'overview-panel') {
+        return;
+      }
+    }
     const { container, strategy } = findOverviewMountContainer();
     if (!container) {
       anchorStrategy = '';
@@ -1569,17 +1423,45 @@ export function buildInjectedScript(origin) {
   function scheduleEnsureMounted() {
     if (mountScheduled) return;
     mountScheduled = true;
-    if (typeof requestAnimationFrame === 'function') {
-      requestAnimationFrame(ensureMounted);
-    } else {
-      setTimeout(ensureMounted, 16);
-    }
+    mountTimer = setTimeout(ensureMounted, 180);
   }
 
-  const observer = new MutationObserver(() => scheduleEnsureMounted());
+  const observer = new MutationObserver((mutations) => {
+    // 忽略本组件内部更新；且已正常挂载时仅在发生节点移除时才重新检查，彻底避免流式输出期间频繁扫描 DOM
+    const alreadyMounted = Boolean(mountEl && mountEl.isConnected);
+    let shouldCheck = false;
+    for (let i = 0; i < mutations.length; i++) {
+      const m = mutations[i];
+      if (mountEl && mountEl.contains(m.target)) continue;
+      if (alreadyMounted) {
+        if (m.removedNodes && m.removedNodes.length > 0) {
+          shouldCheck = true;
+          break;
+        }
+      } else if (m.addedNodes && m.addedNodes.length > 0) {
+        shouldCheck = true;
+        break;
+      }
+    }
+    if (shouldCheck) scheduleEnsureMounted();
+  });
   observer.observe(document.body, { childList: true, subtree: true });
   ensureMounted();
-  syncAll({ refreshOverview: true });
+  callHost('sync', { since: 0 })
+    .then((snap) => {
+      if (snap && snap.ok && !snap.unchanged) {
+        applySync(snap);
+        const ts = snap.overview?.fetched_at ? new Date(snap.overview.fetched_at).getTime() : 0;
+        if (!ts || Date.now() - ts > 25_000) {
+          syncAll({ refreshOverview: true, silent: true });
+        }
+      } else {
+        syncAll({ refreshOverview: true });
+      }
+    })
+    .catch(() => {
+      syncAll({ refreshOverview: true });
+    });
 
   function onWindowFocus() {
     if (document.visibilityState === 'hidden') return;
@@ -1593,11 +1475,12 @@ export function buildInjectedScript(origin) {
   document.addEventListener('visibilitychange', onWindowFocus);
 
   const periodicTimer = setInterval(() => {
+    if (document.visibilityState === 'hidden') return;
     ensureMounted();
     if (state.authenticated && state.open && state.loginState !== 'pending') {
       syncAll({ refreshOverview: true, silent: true });
     }
-  }, 45000);
+  }, 60000);
 
   globalThis.__colabOverviewPanel = {
     version: ${JSON.stringify(version)},
@@ -1611,6 +1494,7 @@ export function buildInjectedScript(origin) {
       observer.disconnect();
       window.removeEventListener('focus', onWindowFocus);
       document.removeEventListener('visibilitychange', onWindowFocus);
+      clearTimeout(mountTimer);
       clearInterval(periodicTimer);
       clearTimeout(queuePollTimer);
       clearTimeout(authPollTimer);
@@ -1763,7 +1647,7 @@ export function startNativeOverviewIntegration(handlers) {
     }
   }
 
-  const timer = setInterval(poll, 3500);
+  const timer = setInterval(poll, 8000);
   poll();
 
   async function stop() {

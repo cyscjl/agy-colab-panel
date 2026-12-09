@@ -1883,9 +1883,12 @@
       let permRetryTimer = null;
       let lastFocusSyncAt = 0;
       let lastSpecsSig = '';
+      let lastAccountsSig = '';
+      let lastRuntimesSig = '';
       let lastProjectIdSynced = null;
       let lastProxySigSynced = '';
       let switchReqSeq = 0;
+      let syncPulseTimer = null;
 
       function clearActiveOverviewState() {
         state.subscription = {};
@@ -2285,12 +2288,15 @@
         renderAddAccountDrawer();
 
         if (!list.length) {
-          el.accountsCardList.innerHTML = '';
+          if (lastAccountsSig !== '') {
+            lastAccountsSig = '';
+            el.accountsCardList.innerHTML = '';
+          }
           return;
         }
 
         // 将当前使用账号或按原顺序展示，每张卡片清晰呈现名称、邮箱、等级、当前使用标识与算力指标
-        el.accountsCardList.innerHTML = list
+        const nextAccountsHtml = list
           .map((acc) => {
             const isActive = Boolean(acc.active);
             const liveCcu = isActive && state.ccuInfo ? state.ccuInfo : null;
@@ -2424,6 +2430,10 @@
             </div>`;
           })
           .join('');
+        if (nextAccountsHtml !== lastAccountsSig) {
+          lastAccountsSig = nextAccountsHtml;
+          el.accountsCardList.innerHTML = nextAccountsHtml;
+        }
       }
 
       function renderAccountsManage() {
@@ -2647,6 +2657,7 @@
       function renderSettings() {
         el.mainView.hidden = state.showSettings;
         el.settingsView.hidden = !state.showSettings;
+        if (!state.showSettings) return;
         renderAccountsManage();
         el.oauthCredLabel.textContent = `默认全局 OAuth 凭证（${state.hasClientId ? state.clientIdPreview : '未配置'}）`;
         el.logoutBtn.hidden = !state.authenticated;
@@ -2692,17 +2703,21 @@
         el.rtOtherSummary.hidden = true;
 
         if (count === 0) {
-          el.runtimesList.innerHTML = `
+          const emptyHtml = `
             <div class="surface empty-state">
               <span class="empty-title">${multiAcc ? '全部账号暂无运行中实例' : '暂无运行中实例'}</span>
               <span class="empty-sub">在下方选规格即可排队</span>
             </div>
           `;
+          if (emptyHtml !== lastRuntimesSig) {
+            lastRuntimesSig = emptyHtml;
+            el.runtimesList.innerHTML = emptyHtml;
+          }
           return;
         }
 
         const now = Date.now();
-        el.runtimesList.innerHTML = displayList.map((rt, idx) => {
+        const nextRuntimesHtml = displayList.map((rt, idx) => {
           const spec = rt.runtimeSpec || {};
           const conn = rt.connectionInfo || {};
           const jst = rt.jupyterStatus || {};
@@ -2855,6 +2870,10 @@
             </div>
           `;
         }).join('');
+        if (nextRuntimesHtml !== lastRuntimesSig) {
+          lastRuntimesSig = nextRuntimesHtml;
+          el.runtimesList.innerHTML = nextRuntimesHtml;
+        }
       }
 
       function renderQueueControls() {
@@ -3053,7 +3072,9 @@
           if (!state.didAutoCheckUpdate) {
             state.didAutoCheckUpdate = true;
             const stale = !info.checkedAt || Date.now() - info.checkedAt > 6 * 3600 * 1000;
-            if (stale) void checkUpdates(false);
+            if (stale) {
+              setTimeout(() => { void checkUpdates(false); }, 2500);
+            }
           }
         } catch {}
       }
@@ -3961,18 +3982,44 @@
       window.addEventListener('focus', onWindowFocus);
       document.addEventListener('visibilitychange', onWindowFocus);
 
-      setInterval(() => {
-        void syncPulse();
-      }, 2000);
+      function scheduleNextSyncPulse() {
+        clearTimeout(syncPulseTimer);
+        const fast = Boolean(state.queue?.running || state.loginState === 'pending');
+        const delay = fast ? 2000 : 5000;
+        syncPulseTimer = setTimeout(async () => {
+          await syncPulse();
+          scheduleNextSyncPulse();
+        }, delay);
+      }
+
+      async function bootstrap() {
+        // 先并发拉取内存缓存快照与面板元信息实现秒开，再按需静默刷新实时数据
+        const [syncRes] = await Promise.all([
+          callApi('/api/sync', { since: 0 }).catch(() => null),
+          syncPanelMeta(),
+        ]);
+        if (syncRes && syncRes.ok && !syncRes.unchanged) {
+          applySyncSnapshot(syncRes);
+        }
+        scheduleNextSyncPulse();
+
+        const fetchedMs = syncRes?.overview?.fetched_at ? new Date(syncRes.overview.fetched_at).getTime() : 0;
+        const freshEnough = Boolean(fetchedMs && Date.now() - fetchedMs < 20_000);
+        if (!syncRes || !syncRes.ok) {
+          void syncAll({ refreshOverview: true, silent: false });
+        } else if (state.authenticated && !freshEnough) {
+          void syncAll({ refreshOverview: true, silent: true });
+        }
+      }
 
       setInterval(() => {
+        if (document.visibilityState === 'hidden') return;
         if (state.authenticated && state.loginState !== 'pending') {
           void syncAll({ refreshOverview: true, silent: true });
         }
-      }, 45000);
+      }, 60000);
 
-      void syncPanelMeta();
-      void syncAll({ refreshOverview: true });
+      void bootstrap();
     })();
   </script>
 </body>

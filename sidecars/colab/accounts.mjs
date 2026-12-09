@@ -145,6 +145,25 @@ export function resolveAccountFromStore(store, accountHint = null) {
 }
 
 export function createAccountStore({ accountsPath, tokenPath, defaultScope = '' }) {
+  let cachedStore = null;
+  let cachedMtimeMs = -1;
+
+  function cloneStore(store) {
+    return {
+      version: store.version,
+      active_account_id: store.active_account_id,
+      accounts: store.accounts.map((a) => ({ ...a, aliases: [...a.aliases] })),
+    };
+  }
+
+  function getAccountsMtimeMs() {
+    try {
+      return fs.statSync(accountsPath).mtimeMs;
+    } catch {
+      return -1;
+    }
+  }
+
   function syncLegacyTokenMirror(store) {
     const active = store.accounts.find((a) => a.id === store.active_account_id) || store.accounts[0] || null;
     if (!active || !active.access_token) {
@@ -163,6 +182,10 @@ export function createAccountStore({ accountsPath, tokenPath, defaultScope = '' 
   }
 
   function loadAccountsStore() {
+    const mtime = getAccountsMtimeMs();
+    if (cachedStore && mtime >= 0 && mtime === cachedMtimeMs) {
+      return cloneStore(cachedStore);
+    }
     const raw = readJsonSafe(accountsPath, null);
     let store;
     if (raw && Array.isArray(raw.accounts)) {
@@ -204,6 +227,8 @@ export function createAccountStore({ accountsPath, tokenPath, defaultScope = '' 
       const preferred = store.accounts.find((a) => hasUsableAccountToken(a)) || store.accounts[0];
       store.active_account_id = preferred.id;
     }
+    cachedStore = cloneStore(store);
+    cachedMtimeMs = getAccountsMtimeMs();
     return store;
   }
 
@@ -226,6 +251,8 @@ export function createAccountStore({ accountsPath, tokenPath, defaultScope = '' 
     }
     writeJsonSafe(accountsPath, normalized);
     syncLegacyTokenMirror(normalized);
+    cachedStore = cloneStore(normalized);
+    cachedMtimeMs = getAccountsMtimeMs();
     return normalized;
   }
 

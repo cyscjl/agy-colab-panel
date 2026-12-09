@@ -89,7 +89,21 @@ function parseClientSecretJson(rawObj) {
   };
 }
 
+let configCache = { mtimeMs: -1, value: null };
+
+function getConfigMtimeMs() {
+  try {
+    return fs.statSync(CONFIG_PATH).mtimeMs;
+  } catch {
+    return -1;
+  }
+}
+
 function loadConfig() {
+  const mtime = getConfigMtimeMs();
+  if (configCache.value && mtime >= 0 && mtime === configCache.mtimeMs) {
+    return { ...configCache.value };
+  }
   const saved = readJsonSafe(CONFIG_PATH, {}) || {};
   const intervalRaw = Number(saved.interval_sec);
   const cfg = {
@@ -126,6 +140,7 @@ function loadConfig() {
       }
     }
   }
+  configCache = { mtimeMs: getConfigMtimeMs(), value: { ...cfg } };
   return cfg;
 }
 
@@ -151,6 +166,7 @@ function saveConfig(partial) {
         : current.proxy_bypass,
   };
   writeJsonSafe(CONFIG_PATH, next);
+  configCache = { mtimeMs: getConfigMtimeMs(), value: { ...next } };
   if (current.client_id && next.client_id && current.client_id !== next.client_id) {
     const clearedIds = clearGlobalBoundTokens();
     for (const id of clearedIds) {
@@ -1544,6 +1560,8 @@ async function refreshOtherAccountSummaries(excludeId, { force = false } = {}) {
   return await summarySweepInFlight;
 }
 
+const overviewInFlight = new Map();
+
 async function getOverviewPayload({ manual = false, accountId = null } = {}) {
   const store = loadAccountsStore();
   let acc = resolveAccount(accountId, store);
@@ -1555,6 +1573,7 @@ async function getOverviewPayload({ manual = false, accountId = null } = {}) {
       account_label: '',
       active_account: null,
       accounts: [],
+      all_runtimes: [],
       subscription: {},
       ccu_info: { ok: false, needs_reauth: true, has_scope: false, error: '未登录' },
       runtimes: [],
@@ -1570,125 +1589,139 @@ async function getOverviewPayload({ manual = false, accountId = null } = {}) {
     };
   }
 
-  let rt = getAccountRuntime(acc.id);
-  if (rt.lastPermOrAuthError || manual) {
-    await getValidAccessToken(acc.id, {
-      forceRefresh: rt.lastPermOrAuthError,
-      minRefreshGapMs: manual ? 1500 : 12_000,
-    });
+  const inflightKey = acc.id;
+  if (!manual && overviewInFlight.has(inflightKey)) {
+    return await overviewInFlight.get(inflightKey);
   }
 
-  // 旧版单账号 token.json 迁移条目首次联网时自动补全真实邮箱并去重升级，避免后续重登产生幽灵 default 账号
-  if (!acc.email) {
-    const validTok = await getValidAccessToken(acc.id).catch(() => null);
-    if (validTok) {
-      const resolvedEmail = await fetchGoogleUserEmail(validTok).catch(() => '');
-      if (resolvedEmail) {
-        const upgraded = hydrateLegacyAccountEmail(acc.id, resolvedEmail);
-        if (upgraded?.account) {
-          if (upgraded.previousId && upgraded.previousId !== upgraded.account.id) {
-            const oldRt = accountRuntimeMap.get(upgraded.previousId);
-            if (oldRt && !accountRuntimeMap.has(upgraded.account.id)) {
-              accountRuntimeMap.set(upgraded.account.id, oldRt);
+  const task = (async () => {
+    let rt = getAccountRuntime(acc.id);
+    if (rt.lastPermOrAuthError || manual) {
+      await getValidAccessToken(acc.id, {
+        forceRefresh: rt.lastPermOrAuthError,
+        minRefreshGapMs: manual ? 1500 : 12_000,
+      });
+    }
+
+    // 旧版单账号 token.json 迁移条目首次联网时自动补全真实邮箱并去重升级，避免后续重登产生幽灵 default 账号
+    if (!acc.email) {
+      const validTok = await getValidAccessToken(acc.id).catch(() => null);
+      if (validTok) {
+        const resolvedEmail = await fetchGoogleUserEmail(validTok).catch(() => '');
+        if (resolvedEmail) {
+          const upgraded = hydrateLegacyAccountEmail(acc.id, resolvedEmail);
+          if (upgraded?.account) {
+            if (upgraded.previousId && upgraded.previousId !== upgraded.account.id) {
+              const oldRt = accountRuntimeMap.get(upgraded.previousId);
+              if (oldRt && !accountRuntimeMap.has(upgraded.account.id)) {
+                accountRuntimeMap.set(upgraded.account.id, oldRt);
+              }
+              accountRuntimeMap.delete(upgraded.previousId);
             }
-            accountRuntimeMap.delete(upgraded.previousId);
+            acc = upgraded.account;
+            rt = getAccountRuntime(acc.id);
           }
-          acc = upgraded.account;
-          rt = getAccountRuntime(acc.id);
         }
       }
     }
-  }
 
-  const [subRes, rtRes, specRes, ccuRes] = await Promise.allSettled([
-    colabRequest('GET', '/v1beta/subscription', null, { accountId: acc.id }),
-    colabRequest('GET', '/v1beta/runtimes', null, { accountId: acc.id }),
-    colabRequest('GET', '/v1beta/runtimespecs', null, { accountId: acc.id }),
-    fetchCcuInfo({ accountId: acc.id }),
-  ]);
+    const [subRes, rtRes, specRes, ccuRes] = await Promise.allSettled([
+      colabRequest('GET', '/v1beta/subscription', null, { accountId: acc.id }),
+      colabRequest('GET', '/v1beta/runtimes', null, { accountId: acc.id }),
+      colabRequest('GET', '/v1beta/runtimespecs', null, { accountId: acc.id }),
+      fetchCcuInfo({ accountId: acc.id }),
+    ]);
 
-  const errors = [];
-  const rawReasons = [];
-  const subscription =
-    subRes.status === 'fulfilled'
-      ? subRes.value
-      : (rawReasons.push(subRes.reason), errors.push(`订阅: ${subRes.reason.message}`), {});
-  const rawRuntimes =
-    rtRes.status === 'fulfilled'
-      ? rtRes.value.runtimes || []
-      : (rawReasons.push(rtRes.reason), errors.push(`实例: ${rtRes.reason.message}`), []);
-  const runtimes = await enrichRuntimesWithStatus(rawRuntimes, { accountId: acc.id });
-  const specs =
-    specRes.status === 'fulfilled'
-      ? (specRes.value.runtimeSpecs || specRes.value.specs || []).map(normalizeSpec)
-      : (rawReasons.push(specRes.reason), errors.push(`规格: ${specRes.reason.message}`), []);
-  const ccuInfo =
-    ccuRes.status === 'fulfilled'
-      ? ccuRes.value
-      : { ok: false, error: ccuRes.reason?.message || '查询余额失败' };
+    const errors = [];
+    const rawReasons = [];
+    const subscription =
+      subRes.status === 'fulfilled'
+        ? subRes.value
+        : (rawReasons.push(subRes.reason), errors.push(`订阅: ${subRes.reason.message}`), {});
+    const rawRuntimes =
+      rtRes.status === 'fulfilled'
+        ? rtRes.value.runtimes || []
+        : (rawReasons.push(rtRes.reason), errors.push(`实例: ${rtRes.reason.message}`), []);
+    const runtimes = await enrichRuntimesWithStatus(rawRuntimes, { accountId: acc.id });
+    const specs =
+      specRes.status === 'fulfilled'
+        ? (specRes.value.runtimeSpecs || specRes.value.specs || []).map(normalizeSpec)
+        : (rawReasons.push(specRes.reason), errors.push(`规格: ${specRes.reason.message}`), []);
+    const ccuInfo =
+      ccuRes.status === 'fulfilled'
+        ? ccuRes.value
+        : { ok: false, error: ccuRes.reason?.message || '查询余额失败' };
 
-  const hasPermError =
-    rawReasons.some((r) => r?.status === 401 || r?.status === 403) ||
-    errors.some((e) => /PERMISSION_DENIED|UNAUTHENTICATED/i.test(e));
-  rt.lastPermOrAuthError = hasPermError;
+    const hasPermError =
+      rawReasons.some((r) => r?.status === 401 || r?.status === 403) ||
+      errors.some((e) => /PERMISSION_DENIED|UNAUTHENTICATED/i.test(e));
+    rt.lastPermOrAuthError = hasPermError;
 
-  const needsScopeReauth = errors.some((e) => /insufficient authentication scopes/i.test(e));
-  const needsApiEnable = errors.some((e) => /has not been used in project|it is disabled/i.test(e));
+    const needsScopeReauth = errors.some((e) => /insufficient authentication scopes/i.test(e));
+    const needsApiEnable = errors.some((e) => /has not been used in project|it is disabled/i.test(e));
 
-  let finalErrors = errors;
-  if (needsScopeReauth) {
-    finalErrors = [
-      '[PERMISSION_DENIED] 当前凭证缺少 Colab OAuth 权限范围 (auth/colaboratory)。若刚在 GCP「数据访问 (Scopes)」补加了范围，请直接点下方「重新授权」生效（并在网页勾选 Colaboratory 复选框）。',
-    ];
-  } else if (needsApiEnable) {
-    finalErrors = [
-      '[PERMISSION_DENIED] 当前 GCP 项目尚未启用 Colab API (colaboratory.googleapis.com)，或刚开启正在生效（约需 10~30 秒，面板会自动刷新重试，无需重新登录）。',
-    ];
-  }
+    let finalErrors = errors;
+    if (needsScopeReauth) {
+      finalErrors = [
+        '[PERMISSION_DENIED] 当前凭证缺少 Colab OAuth 权限范围 (auth/colaboratory)。若刚在 GCP「数据访问 (Scopes)」补加了范围，请直接点下方「重新授权」生效（并在网页勾选 Colaboratory 复选框）。',
+      ];
+    } else if (needsApiEnable) {
+      finalErrors = [
+        '[PERMISSION_DENIED] 当前 GCP 项目尚未启用 Colab API (colaboratory.googleapis.com)，或刚开启正在生效（约需 10~30 秒，面板会自动刷新重试，无需重新登录）。',
+      ];
+    }
 
-  const fetchedAt = new Date().toISOString();
-  const payload = {
-    ok: true,
-    account_id: acc.id,
-    account_email: acc.email,
-    account_label: acc.label || deriveAccountLabel(acc.email),
-    subscription,
-    ccu_info: ccuInfo,
-    runtimes,
-    specs,
-    errors: finalErrors,
-    needs_reauth: needsScopeReauth,
-    perm_pending: hasPermError && !needsScopeReauth,
-    fetched_at: fetchedAt,
-    keep_alive_enabled: keepAliveEnabled,
-    keep_alive_stats: keepAliveStats,
-    ui_prefs: uiPrefs,
-  };
-  rt.lastOverviewSnapshot = payload;
-  rt.lastSummary = {
-    subscription,
-    ccu_info: ccuInfo,
-    runtimes,
-    needs_reauth: needsScopeReauth,
-    error: finalErrors.join(' | '),
-    fetched_at: fetchedAt,
-  };
+    const fetchedAt = new Date().toISOString();
+    const payload = {
+      ok: true,
+      account_id: acc.id,
+      account_email: acc.email,
+      account_label: acc.label || deriveAccountLabel(acc.email),
+      subscription,
+      ccu_info: ccuInfo,
+      runtimes,
+      specs,
+      errors: finalErrors,
+      needs_reauth: needsScopeReauth,
+      perm_pending: hasPermError && !needsScopeReauth,
+      fetched_at: fetchedAt,
+      keep_alive_enabled: keepAliveEnabled,
+      keep_alive_stats: keepAliveStats,
+      ui_prefs: uiPrefs,
+    };
+    rt.lastOverviewSnapshot = payload;
+    rt.lastSummary = {
+      subscription,
+      ccu_info: ccuInfo,
+      runtimes,
+      needs_reauth: needsScopeReauth,
+      error: finalErrors.join(' | '),
+      fetched_at: fetchedAt,
+    };
 
-  if (manual) {
-    await refreshOtherAccountSummaries(acc.id, { force: true });
-  } else {
-    refreshOtherAccountSummaries(acc.id, { force: false }).catch(() => {});
-  }
+    if (manual) {
+      await refreshOtherAccountSummaries(acc.id, { force: true });
+    } else {
+      refreshOtherAccountSummaries(acc.id, { force: false }).catch(() => {});
+    }
 
-  const freshStore = loadAccountsStore();
-  notifyStateChanged();
-  return {
-    ...payload,
-    active_account: buildActiveAccountMeta(freshStore),
-    accounts: buildAccountsSummary(freshStore),
-    all_runtimes: buildAllAccountsRuntimes(freshStore),
-    sync_version: syncVersion,
-  };
+    const freshStore = loadAccountsStore();
+    notifyStateChanged();
+    return {
+      ...payload,
+      active_account: buildActiveAccountMeta(freshStore),
+      accounts: buildAccountsSummary(freshStore),
+      all_runtimes: buildAllAccountsRuntimes(freshStore),
+      sync_version: syncVersion,
+    };
+  })().finally(() => {
+    if (overviewInFlight.get(inflightKey) === task) {
+      overviewInFlight.delete(inflightKey);
+    }
+  });
+
+  overviewInFlight.set(inflightKey, task);
+  return await task;
 }
 
 // ==================== 共享业务处理器（原生窗口 + 概览嵌入共用） ====================
@@ -2119,7 +2152,22 @@ let overviewPref = loadOverviewPref();
 let overviewEmbedEnabled = overviewPref.enabled;
 let stopNativeOverview = null;
 let shortcutInspectCache = { at: 0, value: null };
+let shortcutInspectInFlight = null;
 let overviewToggleInFlight = null;
+
+function refreshShortcutInspectBackground() {
+  if (shortcutInspectInFlight) return shortcutInspectInFlight;
+  shortcutInspectInFlight = inspectOverviewShortcuts()
+    .then((value) => {
+      shortcutInspectCache = { at: Date.now(), value };
+      return value;
+    })
+    .catch(() => shortcutInspectCache.value)
+    .finally(() => {
+      shortcutInspectInFlight = null;
+    });
+  return shortcutInspectInFlight;
+}
 
 function ensureOverviewState() {
   if (overviewEmbedEnabled && !stopNativeOverview) {
@@ -2136,18 +2184,19 @@ async function stopOverviewIfRunning() {
 
 async function getOverviewEmbedStatus({ forceInspect = false } = {}) {
   const now = Date.now();
-  if (forceInspect || !shortcutInspectCache.value || now - shortcutInspectCache.at > 15_000) {
-    shortcutInspectCache = {
-      at: now,
-      value: await inspectOverviewShortcuts(),
-    };
+  const stale = !shortcutInspectCache.value || now - shortcutInspectCache.at > 10 * 60_000;
+  if (forceInspect) {
+    await refreshShortcutInspectBackground();
+  } else if (stale) {
+    // 非阻塞后台探测快捷方式，避免打开侧边栏时被 PowerShell COM 阻塞 1~3 秒
+    void refreshShortcutInspectBackground();
   }
   const sc = shortcutInspectCache.value || {
     ok: true,
-    supported: false,
+    supported: process.platform === 'win32' || process.platform === 'linux',
     platform: process.platform,
-    shortcutCount: 0,
-    patchedCount: 0,
+    shortcutCount: overviewPref.patchedPaths?.length || 0,
+    patchedCount: overviewPref.patchedPaths?.length || 0,
   };
   const health = stopNativeOverview?.getHealth
     ? stopNativeOverview.getHealth()
