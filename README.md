@@ -103,6 +103,13 @@ git clone https://github.com/cyscjl/agy-colab-panel.git "$env:USERPROFILE\.gemin
 
 ## 更新日志
 
+完整版本记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+### v1.4.0
+- **多 Google Colab 账号管理、切换与跨账号后台保活**（PR #2）：支持 `accounts.json` 多账号存储与旧版 `token.json` 自动迁移，顶部一键切换账号，4 分钟后台保活错峰巡检全部已登录账号；内置 MCP 新增 `colab_accounts_switch` 并为常用工具支持可选 `account` 参数。
+- **右侧「概览」面板嵌入兼容性加固**：新增多策略语义挂载锚点回退、rAF 合并 DOM 监听、HTTP/HTTPS 回环目标扩展与热升级版本校验、支持 `contenteditable` 聊天输入框并补齐 CSS 主题变量回退。
+- **工程化 CI/CD 与测试覆盖**：新增全量语法/清单校验、单元测试套件与跨平台 GitHub Actions CI / 自动发版打包工作流。
+
 ### v1.3.0
 - **新增免 TUN 独立代理与外部智能退让**：移植零依赖 HTTP / HTTPS / SOCKS5 代理隧道引擎与 RFC 6455 WebSocket 保活隧道，覆盖 OAuth 续期、Colab API、CU 余额、实例资源监控、4 分钟内核 WebSocket 心跳与 GitHub 热更新。
 - **支持一键自动检测与连通性测试**：设置页新增「独立代理（免 TUN）」卡片，自动探测系统代理、环境变量与常见本地代理端口（`7897` / `7890` / `10808` / `10809` / `1080` / `20171`），直连验证 `colaboratory.googleapis.com:443` 连通性与延迟，保存即生效无需重启。
