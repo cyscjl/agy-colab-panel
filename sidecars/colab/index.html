@@ -1529,7 +1529,8 @@
     <!-- 运行中实例 -->
     <section class="section" id="runtimesSection" hidden>
       <div class="section-head">
-        <span class="section-title">运行中实例 <span class="count-tag" id="rtCountPill">0</span></span>
+        <span class="section-title">运行中实例 <span class="count-tag" id="rtCountPill">0</span> <span class="count-tag" id="rtAccountTag" hidden></span></span>
+        <span class="muted" id="rtOtherSummary" hidden style="font-size:10.5px;"></span>
       </div>
       <div class="rt-list" id="runtimesList"></div>
     </section>
@@ -1537,7 +1538,7 @@
     <!-- 排队抢算力 -->
     <section class="section" id="queueSection" hidden>
       <div class="section-head">
-        <span class="section-title">排队抢算力</span>
+        <span class="section-title">排队抢算力 <span class="count-tag" id="queueAccountTag" hidden></span></span>
         <span class="count-tag" id="queueBadgePill">空闲</span>
       </div>
       <div class="surface queue-body">
@@ -1621,8 +1622,9 @@
 
     <section class="surface drawer" id="settingsCard">
       <div class="row">
-        <span class="section-title" id="oauthCredLabel">OAuth 凭证（未配置）</span>
+        <span class="section-title" id="oauthCredLabel">默认全局 OAuth 凭证（未配置）</span>
       </div>
+      <div class="muted" style="font-size:10.5px;line-height:1.45;">仅作为未单独绑定 OAuth 文件账号的默认回退凭证；如需为其他 Google 账号绑定各自的 <code>client_secret.json</code>，请在主面板「+ 添加账号」或账号卡片的 🔑 按钮中导入。</div>
       <div class="step-links">
         <a class="step-chip" href="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com" data-external-url="https://console.cloud.google.com/apis/library/colaboratory.googleapis.com">1. 启用 API</a>
         <a class="step-chip" href="https://console.cloud.google.com/auth/audience" data-external-url="https://console.cloud.google.com/auth/audience">2. 测试用户</a>
@@ -1773,8 +1775,11 @@
         overviewEmbedDesc: document.getElementById('overviewEmbedDesc'),
         runtimesSection: document.getElementById('runtimesSection'),
         rtCountPill: document.getElementById('rtCountPill'),
+        rtAccountTag: document.getElementById('rtAccountTag'),
+        rtOtherSummary: document.getElementById('rtOtherSummary'),
         runtimesList: document.getElementById('runtimesList'),
         queueSection: document.getElementById('queueSection'),
+        queueAccountTag: document.getElementById('queueAccountTag'),
         queueBadgePill: document.getElementById('queueBadgePill'),
         specSelect: document.getElementById('specSelect'),
         intervalInput: document.getElementById('intervalInput'),
@@ -2328,6 +2333,10 @@
               ? `<span title="Quota Project ID">${escapeHtml(acc.quota_project_id)}</span>`
               : (acc.has_custom_oauth ? `<span>${escapeHtml(acc.client_id_preview)}</span>` : '<span>默认 OAuth</span>');
 
+            const footLeft = acc.error
+              ? `<span style="color:var(--ag-amber-text);" title="${escapeHtml(acc.error)}">同步异常 · ${escapeHtml(formatRelativeAgo(acc.fetched_at))}</span>`
+              : `<span>${escapeHtml(formatRelativeAgo(acc.fetched_at))}</span>`;
+
             return `<div class="acc-card${isActive ? ' active' : ''}" data-card-account="${escapeHtml(acc.id)}">
               <div class="acc-card-head">
                 <div class="acc-head-left">
@@ -2389,7 +2398,7 @@
               </div>
 
               <div class="acc-card-foot">
-                <span>${escapeHtml(formatRelativeAgo(acc.fetched_at))}</span>
+                ${footLeft}
                 ${footRight}
               </div>
             </div>`;
@@ -2459,12 +2468,13 @@
         el.heroCard.hidden = el.heroGuestBody.hidden && el.switchStrip.hidden;
 
         if (showKeepAlive) {
+          const accCount = Array.isArray(state.accounts) ? state.accounts.length : 0;
           el.keepAliveSwitch.disabled = state.keepAliveBusy;
           el.keepAliveSwitch.setAttribute('aria-checked', state.keepAliveEnabled ? 'true' : 'false');
           el.keepAliveDesc.textContent = state.keepAliveBusy
             ? '切换中...'
             : state.keepAliveEnabled
-              ? '每 4m 后台心跳'
+              ? (accCount > 1 ? `跨 ${accCount} 账号每 4m 错峰保活` : '每 4m 后台心跳')
               : '已暂停自动保活';
         }
 
@@ -2618,7 +2628,7 @@
         el.mainView.hidden = state.showSettings;
         el.settingsView.hidden = !state.showSettings;
         renderAccountsManage();
-        el.oauthCredLabel.textContent = `OAuth 凭证（${state.hasClientId ? state.clientIdPreview : '未配置'}）`;
+        el.oauthCredLabel.textContent = `默认全局 OAuth 凭证（${state.hasClientId ? state.clientIdPreview : '未配置'}）`;
         el.logoutBtn.hidden = !state.authenticated;
         el.logoutBtn.textContent = state.activeAccount?.label ? `退出 ${state.activeAccount.label}` : '退出登录';
         el.settingsErrorBanner.hidden = !state.settingsError;
@@ -2637,13 +2647,23 @@
 
         const tier = formatTier(state.subscription);
         const count = state.runtimes.length;
+        const multiAcc = Array.isArray(state.accounts) && state.accounts.length > 1;
+        const activeLabel = state.activeAccount?.label || state.activeAccount?.email || '';
         el.rtCountPill.textContent = `${count} 台`;
         el.rtCountPill.className = `count-tag${count > 0 ? ' ok' : ''}`;
+        el.rtAccountTag.hidden = !(multiAcc && activeLabel);
+        if (multiAcc && activeLabel) el.rtAccountTag.textContent = activeLabel;
+
+        const otherRts = multiAcc
+          ? state.accounts.filter((a) => !a.active).reduce((sum, a) => sum + (Number(a.active_runtimes) || 0), 0)
+          : 0;
+        el.rtOtherSummary.hidden = otherRts <= 0;
+        if (otherRts > 0) el.rtOtherSummary.textContent = `其他账号 ${otherRts} 台运行中`;
 
         if (count === 0) {
           el.runtimesList.innerHTML = `
             <div class="surface empty-state">
-              <span class="empty-title">暂无运行中实例</span>
+              <span class="empty-title">${multiAcc && activeLabel ? `${escapeHtml(activeLabel)} 暂无运行中实例` : '暂无运行中实例'}</span>
               <span class="empty-sub">在下方选规格即可排队</span>
             </div>
           `;
@@ -2833,6 +2853,15 @@
         }
 
         const q = state.queue || {};
+        const multiAcc = Array.isArray(state.accounts) && state.accounts.length > 1;
+        const queueTargetLabel = q.running && q.account_label
+          ? q.account_label
+          : (state.activeAccount?.label || state.activeAccount?.email || '');
+        el.queueAccountTag.hidden = !(queueTargetLabel && (multiAcc || q.running));
+        if (queueTargetLabel && (multiAcc || q.running)) {
+          el.queueAccountTag.textContent = q.running ? `正在为 ${queueTargetLabel} 排队` : `目标: ${queueTargetLabel}`;
+          el.queueAccountTag.className = `count-tag${q.running ? ' warn' : ''}`;
+        }
         el.specSelect.disabled = Boolean(q.running);
         el.intervalInput.disabled = Boolean(q.running);
         if (document.activeElement !== el.intervalInput && String(el.intervalInput.value) !== String(state.intervalSec)) {
@@ -3793,7 +3822,10 @@
           if (!rt?.name) return;
           btn.disabled = true;
           try {
-            const res = await callApi('/api/runtime/delete', { name: rt.name });
+            const res = await callApi('/api/runtime/delete', {
+              name: rt.name,
+              ...(state.activeAccount?.id ? { account_id: state.activeAccount.id } : {}),
+            });
             if (res.ok === false) throw new Error(res.error || '释放失败');
             showToast('已释放实例');
             await syncAll({ refreshOverview: true });
@@ -3845,6 +3877,7 @@
             shape: target.shape,
             interval: intervalVal,
             selected_spec_key: selKey,
+            ...(state.activeAccount?.id ? { account_id: state.activeAccount.id } : {}),
           });
           if (res.ok === false) throw new Error(res.error || '启动排队失败');
           state.wasQueueRunning = true;

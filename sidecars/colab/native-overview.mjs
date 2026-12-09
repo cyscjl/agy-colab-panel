@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const INJECTED_SCRIPT_VERSION = '1.13.0-multi';
+export const INJECTED_SCRIPT_VERSION = '1.13.1-multi';
 
 export function getDevToolsPortFile() {
   if (process.env.ANTIGRAVITY_CDP_PORT_FILE) return process.env.ANTIGRAVITY_CDP_PORT_FILE;
@@ -907,8 +907,13 @@ export function buildInjectedScript(origin) {
             </div>
           \`;
         } else {
+          const multiAcc = Array.isArray(state.accounts) && state.accounts.length > 1;
+          const activeLabel = state.activeAccount?.label || state.activeAccount?.email || '';
+          const otherRts = multiAcc
+            ? state.accounts.filter((a) => !a.active).reduce((sum, a) => sum + (Number(a.active_runtimes) || 0), 0)
+            : 0;
           const rtHtml = state.runtimes.length === 0
-            ? \`<div class="cb-empty"><span>暂无运行中实例</span><span class="cb-chip">0 台</span></div>\`
+            ? \`<div class="cb-empty"><span>\${multiAcc && activeLabel ? \`\${escapeHtml(activeLabel)} 暂无实例\` : '暂无运行中实例'}</span><span class="cb-chip">\${otherRts > 0 ? \`其他账号 \${otherRts} 台\` : '0 台'}</span></div>\`
             : state.runtimes.map((rt, idx) => {
                 const spec = rt.runtimeSpec || {};
                 const conn = rt.connectionInfo || {};
@@ -1071,8 +1076,15 @@ export function buildInjectedScript(origin) {
               ? \`[\${lastLog.time}] \${String(lastLog.message || '').replace(/SHAPE_STANDARD/g, '标准').replace(/SHAPE_HIGHMEM/g, '高内存')}\`
               : (q.status_text || '');
 
+          const queueTargetLabel = q.running && q.account_label ? q.account_label : activeLabel;
           const queueHtml = \`
             <div class="cb-queue">
+              \${(multiAcc || q.running) && queueTargetLabel ? \`
+                <div class="cb-row" style="font-size:10.5px;">
+                  <span class="cb-muted">\${q.running ? '正在排队账号' : '抢算力目标账号'}</span>
+                  <span class="cb-chip">\${escapeHtml(queueTargetLabel)}</span>
+                </div>
+              \` : ''}
               <select class="cb-select" data-field="spec-select" \${q.running ? 'disabled' : ''}>
                 \${optionsHtml}
               </select>
@@ -1294,7 +1306,10 @@ export function buildInjectedScript(origin) {
       const idx = Number(btn.getAttribute('data-idx'));
       const rt = state.runtimes[idx];
       if (!rt || !rt.name) return;
-      callHost('runtime.delete', { name: rt.name })
+      callHost('runtime.delete', {
+        name: rt.name,
+        ...(state.activeAccount?.id ? { account_id: state.activeAccount.id } : {}),
+      })
         .then((res) => {
           if (res.ok === false) throw new Error(res.error || '释放失败');
           showToast('已释放');
@@ -1336,6 +1351,7 @@ export function buildInjectedScript(origin) {
         shape: target.shape,
         interval: state.intervalSec,
         selected_spec_key: selKey,
+        ...(state.activeAccount?.id ? { account_id: state.activeAccount.id } : {}),
       })
         .then((res) => {
           if (res.ok === false) throw new Error(res.error || '启动排队失败');
