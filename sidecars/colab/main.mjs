@@ -1894,6 +1894,20 @@ const apiHandlers = {
       if (hint && targetList.length === 0) {
         return { ok: false, error: `未找到目标账号: ${hint}` };
       }
+      if (data.trigger === false && !hint) {
+        const activeAcc = getActiveAccount(store);
+        const activeRuntimes = activeAcc ? (getAccountRuntime(activeAcc.id)?.lastOverviewSnapshot?.runtimes || []) : [];
+        notifyStateChanged();
+        return {
+          ok: true,
+          keep_alive_enabled: keepAliveEnabled,
+          keep_alive_stats: keepAliveStats,
+          runtimes: activeRuntimes,
+          all_runtimes: buildAllAccountsRuntimes(store),
+          accounts: buildAccountsSummary(store),
+          sync_version: syncVersion,
+        };
+      }
       const shouldPing = data.trigger === true || (data.trigger !== false && keepAliveEnabled);
       const activeAcc = getActiveAccount(store);
       let activeRuntimes = [];
