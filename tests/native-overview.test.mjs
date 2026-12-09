@@ -47,6 +47,7 @@ test('buildInjectedScript emits valid JavaScript with resilient mount, composer,
   assert.ok(source.includes('--cb-border: var(--border,'));
   assert.ok(source.includes('scheduleEnsureMounted'));
   assert.ok(source.includes('toggle-acc-menu'));
+  assert.ok(source.includes('__cbInsideMount'));
   assert.ok(source.includes('toggle-keepalive'));
   assert.ok(source.includes('data-action="start-queue"'));
   assert.ok(!source.includes('data-action="save-config"'));

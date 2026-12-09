@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const INJECTED_SCRIPT_VERSION = '1.17.0';
+export const INJECTED_SCRIPT_VERSION = '1.18.0';
 
 export function getDevToolsPortFile() {
   if (process.env.ANTIGRAVITY_CDP_PORT_FILE) return process.env.ANTIGRAVITY_CDP_PORT_FILE;
@@ -1199,6 +1199,8 @@ export function buildInjectedScript(origin) {
   }
 
   function handleMountClick(e) {
+    // 标记事件源自本组件内部，防止 render() 重建 innerHTML 后冒泡到 document 的 onDocClick 误判为外部点击
+    e.__cbInsideMount = true;
     const btn = e.target.closest?.('[data-action]');
     if (!btn) {
       if (state.accMenuOpen && !e.target.closest?.('.cb-acc-menu')) {
@@ -1623,7 +1625,8 @@ export function buildInjectedScript(origin) {
   }
   function onDocClick(e) {
     if (!state.accMenuOpen) return;
-    if (mountEl && mountEl.contains(e.target)) return;
+    if (e.__cbInsideMount) return;
+    if (mountEl && (mountEl.contains(e.target) || (typeof e.composedPath === 'function' && e.composedPath().includes(mountEl)))) return;
     state.accMenuOpen = false;
     render();
   }
