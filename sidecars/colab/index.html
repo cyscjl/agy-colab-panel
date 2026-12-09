@@ -2936,12 +2936,13 @@
         const rem = e.target.closest?.('[data-acc-remove]');
         if (rem) {
           const id = rem.getAttribute('data-acc-remove');
+          const removingActive = id && id === state.activeAccount?.id;
           try {
             const res = await callApi('/api/accounts/remove', { account_id: id });
             if (res?.ok === false) throw new Error(res.error || '移除失败');
-            clearActiveOverviewState();
+            if (removingActive) clearActiveOverviewState();
             showToast('已移除账号');
-            await syncAll({ refreshOverview: true, silent: true });
+            await syncAll({ refreshOverview: Boolean(removingActive), silent: true });
           } catch (err) {
             state.settingsError = err.message || String(err);
             renderSettings();

@@ -2,6 +2,22 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PLUGIN_MANIFEST_PATH = path.resolve(__dirname, '..', '..', 'plugin.json');
+
+function readPluginVersion() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(PLUGIN_MANIFEST_PATH, 'utf8'));
+    if (typeof raw?.version === 'string' && raw.version.trim()) {
+      return raw.version.trim();
+    }
+  } catch {}
+  return '1.4.0';
+}
+
+const SERVER_VERSION = readPluginVersion();
 
 const BRIDGE_CANDIDATES = [
   process.env.AGY_COLAB_BRIDGE_PATH,
@@ -270,7 +286,7 @@ rl.on('line', async (line) => {
         capabilities: { tools: {} },
         serverInfo: {
           name: 'agy-colab-panel-sniper',
-          version: '1.3.0',
+          version: SERVER_VERSION,
         },
       });
       return;

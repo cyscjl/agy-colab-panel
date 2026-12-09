@@ -6,6 +6,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SidecarApp } from 'sidecar_sdk';
+import {
+  createAccountStore,
+  decodeJwtEmail,
+  deriveAccountLabel,
+  escapeHtml,
+  hasUsableAccountToken,
+  readJsonSafe,
+  writeJsonSafe,
+} from './accounts.mjs';
 import { getDevToolsPortFile, startNativeOverviewIntegration } from './native-overview.mjs';
 import { inspectOverviewShortcuts, setOverviewShortcutsEnabled } from './overview-launcher.mjs';
 import {
@@ -63,28 +72,11 @@ const OAUTH_SCOPE = [
 
 // ==================== 配置与 Token 持久化 ====================
 
-function readJsonSafe(filePath, fallback = null) {
-  try {
-    if (!fs.existsSync(filePath)) return fallback;
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return fallback;
-  }
-}
-
-function writeJsonSafe(filePath, obj) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  try {
-    fs.writeFileSync(tmpPath, JSON.stringify(obj, null, 2), 'utf8');
-    fs.renameSync(tmpPath, filePath);
-  } catch (err) {
-    try {
-      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
-    } catch {}
-    throw err;
-  }
-}
+const accountStore = createAccountStore({
+  accountsPath: ACCOUNTS_PATH,
+  tokenPath: TOKEN_PATH,
+  defaultScope: OAUTH_SCOPE,
+});
 
 function parseClientSecretJson(rawObj) {
   if (!rawObj || typeof rawObj !== 'object') return null;
@@ -170,267 +162,24 @@ function saveConfig(partial) {
   return next;
 }
 
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function deriveAccountLabel(email = '') {
-  const lower = String(email || '').trim().toLowerCase();
-  if (!lower) return 'Colab 账号';
-  const at = lower.indexOf('@');
-  return at > 0 ? lower.slice(0, at) : lower;
-}
-
-function decodeJwtEmail(idToken) {
-  try {
-    const parts = String(idToken || '').split('.');
-    if (parts.length < 2) return '';
-    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const pad = b64.length % 4 === 2 ? '==' : b64.length % 4 === 3 ? '=' : '';
-    const payload = JSON.parse(Buffer.from(b64 + pad, 'base64').toString('utf8'));
-    return typeof payload?.email === 'string' ? payload.email.trim().toLowerCase() : '';
-  } catch {
-    return '';
-  }
-}
-
-function normalizeAccountEntry(raw = {}) {
-  const email = String(raw.email || '').trim().toLowerCase();
-  const id = String(raw.id || email || 'default').trim().toLowerCase();
-  const label = String(raw.label || '').trim() || deriveAccountLabel(email || id);
-  const aliases = Array.isArray(raw.aliases)
-    ? [...new Set(raw.aliases.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean))]
-    : [];
-  return {
-    id,
-    email,
-    label,
-    aliases,
-    access_token: String(raw.access_token || ''),
-    refresh_token: String(raw.refresh_token || ''),
-    token_type: String(raw.token_type || 'Bearer'),
-    scope: String(raw.scope || ''),
-    expiry_date: Number(raw.expiry_date || 0),
-    quota_project_id: String(raw.quota_project_id || '').trim(),
-    added_at: String(raw.added_at || new Date().toISOString()),
-  };
-}
-
-function hasUsableAccountToken(acc) {
-  return Boolean(acc?.access_token && (acc.refresh_token || (acc.expiry_date && Date.now() < acc.expiry_date)));
-}
-
-function syncLegacyTokenMirror(store) {
-  const active = store.accounts.find((a) => a.id === store.active_account_id) || store.accounts[0] || null;
-  if (!active || !active.access_token) {
-    try {
-      if (fs.existsSync(TOKEN_PATH)) fs.unlinkSync(TOKEN_PATH);
-    } catch {}
-    return;
-  }
-  writeJsonSafe(TOKEN_PATH, {
-    access_token: active.access_token,
-    refresh_token: active.refresh_token || '',
-    token_type: active.token_type || 'Bearer',
-    scope: active.scope || OAUTH_SCOPE,
-    expiry_date: active.expiry_date || 0,
-  });
-}
-
-function loadAccountsStore() {
-  const raw = readJsonSafe(ACCOUNTS_PATH, null);
-  let store;
-  if (raw && Array.isArray(raw.accounts)) {
-    const dedup = new Map();
-    for (const item of raw.accounts) {
-      if (!item || typeof item !== 'object') continue;
-      const norm = normalizeAccountEntry(item);
-      dedup.set(norm.id, norm);
-    }
-    store = {
-      version: 1,
-      active_account_id: String(raw.active_account_id || '').trim().toLowerCase(),
-      accounts: [...dedup.values()],
-    };
-  } else {
-    store = { version: 1, active_account_id: '', accounts: [] };
-    const legacy = readJsonSafe(TOKEN_PATH, null);
-    if (legacy && legacy.access_token) {
-      const email = decodeJwtEmail(legacy.id_token) || '';
-      const norm = normalizeAccountEntry({
-        id: email || 'default',
-        email,
-        label: email ? deriveAccountLabel(email) : '默认账号',
-        access_token: legacy.access_token,
-        refresh_token: legacy.refresh_token || '',
-        token_type: legacy.token_type || 'Bearer',
-        scope: legacy.scope || OAUTH_SCOPE,
-        expiry_date: Number(legacy.expiry_date || 0),
-      });
-      store.accounts.push(norm);
-      store.active_account_id = norm.id;
-      writeJsonSafe(ACCOUNTS_PATH, store);
-    }
-  }
-
-  if (store.accounts.length === 0) {
-    store.active_account_id = '';
-  } else if (!store.accounts.some((a) => a.id === store.active_account_id)) {
-    const preferred = store.accounts.find((a) => hasUsableAccountToken(a)) || store.accounts[0];
-    store.active_account_id = preferred.id;
-  }
-  return store;
-}
-
-function saveAccountsStore(store) {
-  const normalized = {
-    version: 1,
-    active_account_id: String(store.active_account_id || '').trim().toLowerCase(),
-    accounts: (Array.isArray(store.accounts) ? store.accounts : []).map(normalizeAccountEntry),
-  };
-  if (normalized.accounts.length === 0) {
-    normalized.active_account_id = '';
-  } else if (!normalized.accounts.some((a) => a.id === normalized.active_account_id)) {
-    const preferred = normalized.accounts.find((a) => hasUsableAccountToken(a)) || normalized.accounts[0];
-    normalized.active_account_id = preferred.id;
-  }
-  writeJsonSafe(ACCOUNTS_PATH, normalized);
-  syncLegacyTokenMirror(normalized);
-  return normalized;
-}
-
-function resolveAccount(accountHint = null, store = loadAccountsStore()) {
-  if (!store.accounts.length) return null;
-  const rawHint = String(accountHint || '').trim().toLowerCase();
-  if (!rawHint) {
-    return store.accounts.find((a) => a.id === store.active_account_id) || store.accounts[0];
-  }
-  const cleanHint = rawHint.replace(/[.。]+$/, '');
-  const matchesHint = (val) => {
-    const lower = String(val || '').trim().toLowerCase();
-    return Boolean(lower) && (lower === rawHint || (cleanHint && lower === cleanHint));
-  };
-
-  const exact = store.accounts.find(
-    (a) =>
-      matchesHint(a.id) ||
-      matchesHint(a.email) ||
-      matchesHint(a.label) ||
-      (Array.isArray(a.aliases) && a.aliases.some(matchesHint))
-  );
-  if (exact) return exact;
-
-  const localMatches = store.accounts.filter((a) => {
-    const email = String(a.email || '').trim().toLowerCase();
-    const at = email.indexOf('@');
-    if (at <= 0) return false;
-    return matchesHint(email.slice(0, at));
-  });
-  if (localMatches.length === 1) return localMatches[0];
-
-  const needle = cleanHint || rawHint;
-  const partials = store.accounts.filter(
-    (a) =>
-      a.id.toLowerCase().includes(rawHint) ||
-      a.email.toLowerCase().includes(rawHint) ||
-      a.label.toLowerCase().includes(rawHint) ||
-      (Array.isArray(a.aliases) && a.aliases.some((al) => al.includes(rawHint) || al.includes(needle))) ||
-      (needle !== rawHint && (
-        a.id.toLowerCase().includes(needle) ||
-        a.email.toLowerCase().includes(needle) ||
-        a.label.toLowerCase().includes(needle)
-      ))
-  );
-  if (partials.length === 1) return partials[0];
-  return null;
-}
-
-function upsertAccount(entry, { setActive = true } = {}) {
-  const store = loadAccountsStore();
-  const norm = normalizeAccountEntry(entry);
-  const idx = store.accounts.findIndex(
-    (a) => a.id === norm.id || (norm.email && a.email === norm.email)
-  );
-  if (idx >= 0) {
-    const prev = store.accounts[idx];
-    const merged = normalizeAccountEntry({
-      ...prev,
-      ...norm,
-      id: norm.email || prev.id,
-      email: norm.email || prev.email,
-      label: entry.label ? String(entry.label).trim() : prev.label || norm.label,
-      aliases: entry.aliases !== undefined ? norm.aliases : prev.aliases || [],
-      refresh_token: norm.refresh_token || prev.refresh_token || '',
-      quota_project_id: entry.quota_project_id !== undefined ? norm.quota_project_id : prev.quota_project_id,
-      added_at: prev.added_at || norm.added_at,
-    });
-    store.accounts[idx] = merged;
-    if (setActive) store.active_account_id = merged.id;
-    const saved = saveAccountsStore(store);
-    return saved.accounts.find((a) => a.id === merged.id);
-  }
-  store.accounts.push(norm);
-  if (setActive || !store.active_account_id) {
-    store.active_account_id = norm.id;
-  }
-  const saved = saveAccountsStore(store);
-  return saved.accounts.find((a) => a.id === norm.id);
-}
-
-function clearAccountTokens(accountId) {
-  const store = loadAccountsStore();
-  const idx = store.accounts.findIndex((a) => a.id === accountId);
-  if (idx < 0) return;
-  store.accounts[idx] = normalizeAccountEntry({
-    ...store.accounts[idx],
-    access_token: '',
-    refresh_token: '',
-    expiry_date: 0,
-  });
-  saveAccountsStore(store);
-}
+const {
+  loadAccountsStore,
+  saveAccountsStore,
+  resolveAccount,
+  upsertAccount,
+  hydrateLegacyAccountEmail,
+  clearAccountTokens,
+  clearAllTokens,
+  setActiveAccount,
+  getActiveAccount,
+} = accountStore;
 
 function removeAccount(accountHint = null) {
-  const store = loadAccountsStore();
-  const target = resolveAccount(accountHint, store);
-  if (!target) return { removed: null, store };
-  store.accounts = store.accounts.filter((a) => a.id !== target.id);
-  if (store.active_account_id === target.id) {
-    const nextAcc = store.accounts.find((a) => hasUsableAccountToken(a)) || store.accounts[0] || null;
-    store.active_account_id = nextAcc ? nextAcc.id : '';
+  const res = accountStore.removeAccount(accountHint);
+  if (res.removed) {
+    accountRuntimeMap.delete(res.removed.id);
   }
-  accountRuntimeMap.delete(target.id);
-  const saved = saveAccountsStore(store);
-  return { removed: target, store: saved };
-}
-
-function clearAllTokens() {
-  const store = loadAccountsStore();
-  store.accounts = store.accounts.map((a) =>
-    normalizeAccountEntry({ ...a, access_token: '', refresh_token: '', expiry_date: 0 })
-  );
-  saveAccountsStore(store);
-  try {
-    if (fs.existsSync(TOKEN_PATH)) fs.unlinkSync(TOKEN_PATH);
-  } catch {}
-}
-
-function setActiveAccount(accountHint) {
-  const store = loadAccountsStore();
-  const target = resolveAccount(accountHint, store);
-  if (!target) return null;
-  store.active_account_id = target.id;
-  const saved = saveAccountsStore(store);
-  return saved.accounts.find((a) => a.id === target.id);
-}
-
-function getActiveAccount(store = loadAccountsStore()) {
-  return resolveAccount(null, store);
+  return res;
 }
 
 function loadToken(accountHint = null) {
@@ -1660,7 +1409,7 @@ async function refreshOtherAccountSummaries(excludeId, { force = false } = {}) {
 
 async function getOverviewPayload({ manual = false, accountId = null } = {}) {
   const store = loadAccountsStore();
-  const acc = resolveAccount(accountId, store);
+  let acc = resolveAccount(accountId, store);
   if (!acc) {
     return {
       ok: true,
@@ -1684,12 +1433,34 @@ async function getOverviewPayload({ manual = false, accountId = null } = {}) {
     };
   }
 
-  const rt = getAccountRuntime(acc.id);
+  let rt = getAccountRuntime(acc.id);
   if (rt.lastPermOrAuthError || manual) {
     await getValidAccessToken(acc.id, {
       forceRefresh: rt.lastPermOrAuthError,
       minRefreshGapMs: manual ? 1500 : 12_000,
     });
+  }
+
+  // 旧版单账号 token.json 迁移条目首次联网时自动补全真实邮箱并去重升级，避免后续重登产生幽灵 default 账号
+  if (!acc.email) {
+    const validTok = await getValidAccessToken(acc.id).catch(() => null);
+    if (validTok) {
+      const resolvedEmail = await fetchGoogleUserEmail(validTok).catch(() => '');
+      if (resolvedEmail) {
+        const upgraded = hydrateLegacyAccountEmail(acc.id, resolvedEmail);
+        if (upgraded?.account) {
+          if (upgraded.previousId && upgraded.previousId !== upgraded.account.id) {
+            const oldRt = accountRuntimeMap.get(upgraded.previousId);
+            if (oldRt && !accountRuntimeMap.has(upgraded.account.id)) {
+              accountRuntimeMap.set(upgraded.account.id, oldRt);
+            }
+            accountRuntimeMap.delete(upgraded.previousId);
+          }
+          acc = upgraded.account;
+          rt = getAccountRuntime(acc.id);
+        }
+      }
+    }
   }
 
   const [subRes, rtRes, specRes, ccuRes] = await Promise.allSettled([
@@ -1873,9 +1644,17 @@ const apiHandlers = {
     notifyStateChanged();
     return { ok: true, removed: removed ? removed.id : null, active_account: buildActiveAccountMeta(store), accounts: buildAccountsSummary(store) };
   },
-  async 'accounts.list'() {
+  async 'accounts.list'(data = {}) {
     const store = loadAccountsStore();
-    return { ok: true, active_account: buildActiveAccountMeta(store), accounts: buildAccountsSummary(store) };
+    if (data?.refresh === true) {
+      for (let i = 0; i < store.accounts.length; i++) {
+        if (i > 0) await sleep(200);
+        await fetchAccountSummaryOnly(store.accounts[i]).catch(() => {});
+      }
+      notifyStateChanged();
+    }
+    const fresh = loadAccountsStore();
+    return { ok: true, active_account: buildActiveAccountMeta(fresh), accounts: buildAccountsSummary(fresh) };
   },
   async 'accounts.switch'(data = {}) {
     const hint = String(data?.account_id || data?.account || '').trim();
@@ -2465,7 +2244,17 @@ app.api('/api/ai/overview', async (data = {}) => {
   };
 });
 
-app.api('/api/ai/accounts/list', async () => await apiHandlers['accounts.list']());
+app.api('/api/ai/accounts/list', async (data = {}) => {
+  const store = loadAccountsStore();
+  const missingSummary = store.accounts.some((acc) => {
+    if (!hasUsableAccountToken(acc)) return false;
+    const rt = getAccountRuntime(acc.id);
+    return !rt.lastSummary && !rt.lastOverviewSnapshot;
+  });
+  return await apiHandlers['accounts.list']({
+    refresh: data?.refresh === true || (data?.refresh !== false && missingSummary),
+  });
+});
 app.api('/api/ai/accounts/switch', async (data = {}) => await apiHandlers['accounts.switch'](data));
 
 app.api('/api/ai/specs', async (data = {}) => {

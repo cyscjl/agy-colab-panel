@@ -1,7 +1,13 @@
 client_secret.json
 token.json
+accounts.json
 config.json
+bridge.json
+overview-embed.json
+update-check.json
 node_modules/
+dist/
+*.zip
 .DS_Store
 Thumbs.db
 *.log
