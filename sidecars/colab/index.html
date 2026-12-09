@@ -49,6 +49,12 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     [hidden] { display: none !important; }
 
+    html, body {
+      width: 100%;
+      max-width: 100%;
+      overflow-x: hidden;
+    }
+
     body {
       padding: 10px 12px 16px;
       background: var(--ag-bg);
@@ -61,6 +67,8 @@
       display: flex;
       flex-direction: column;
       gap: 10px;
+      width: 100%;
+      min-width: 0;
       max-width: 640px;
       margin: 0 auto;
     }
@@ -264,6 +272,9 @@
 
     /* ==================== 核心余额 Hero 卡片 ==================== */
     .surface {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
       border-radius: var(--radius-lg);
       background: var(--ag-surface);
       border: 1px solid color-mix(in srgb, var(--ag-border) 82%, transparent);
@@ -275,6 +286,7 @@
       display: flex;
       flex-direction: column;
       gap: 5px;
+      min-width: 0;
     }
 
     .hero-top {
@@ -282,6 +294,16 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      min-width: 0;
+    }
+
+    .hero-top-meta {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
     }
 
     .eyebrow {
@@ -289,6 +311,8 @@
       font-weight: 500;
       color: var(--ag-muted);
       letter-spacing: 0.01em;
+      flex-shrink: 0;
+      white-space: nowrap;
     }
 
     .tier-badge {
@@ -304,6 +328,7 @@
       letter-spacing: 0.03em;
       background: var(--ag-surface-strong);
       color: var(--ag-muted);
+      flex-shrink: 0;
     }
     .tier-badge[data-tone="pro"] {
       background: rgba(245, 158, 11, 0.08);
@@ -436,6 +461,8 @@
       align-items: center;
       gap: 5px;
       height: 23px;
+      max-width: 100%;
+      min-width: 0;
       padding: 0 8px;
       border-radius: 6px;
       border: 1px solid transparent;
@@ -446,6 +473,12 @@
       font-weight: 500;
       cursor: pointer;
       transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+    }
+    .account-pill > span:first-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
     }
     .account-pill:hover {
       background: var(--ag-surface-hover);
@@ -493,7 +526,10 @@
       font-size: 11px;
       color: var(--ag-muted);
       font-weight: 400;
-      margin-left: 6px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .account-manage-list {
       display: flex;
@@ -572,6 +608,8 @@
       display: flex;
       flex-direction: column;
       gap: 7px;
+      min-width: 0;
+      max-width: 100%;
     }
 
     .section-head {
@@ -624,6 +662,7 @@
       justify-content: space-between;
       gap: 8px;
       min-width: 0;
+      flex-wrap: wrap;
     }
 
     .row-left {
@@ -727,6 +766,8 @@
 
     .input, .select, .textarea {
       width: 100%;
+      min-width: 0;
+      max-width: 100%;
       border-radius: var(--radius-sm);
       border: 1px solid color-mix(in srgb, var(--ag-border) 95%, transparent);
       background: color-mix(in srgb, var(--ag-bg) 55%, var(--ag-surface));
@@ -745,6 +786,9 @@
       height: 30px;
       padding: 0 9px;
       cursor: pointer;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .select option {
       background: var(--background, #141416);
@@ -784,7 +828,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      flex-wrap: wrap;
+      gap: 4px 10px;
       color: var(--ag-muted);
     }
     .empty-title {
@@ -894,13 +939,16 @@
       display: flex;
       flex-direction: column;
       gap: 9px;
+      min-width: 0;
     }
 
     .queue-controls {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
       gap: 8px;
+      min-width: 0;
     }
 
     .interval-box {
@@ -934,7 +982,8 @@
     }
 
     .queue-cta {
-      flex: 1;
+      flex: 1 1 120px;
+      min-width: 0;
       height: 30px;
     }
 
@@ -1000,11 +1049,17 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      flex-wrap: wrap;
+      gap: 4px 8px;
       padding: 9px 12px;
       cursor: pointer;
       user-select: none;
+      min-width: 0;
       transition: background 120ms ease;
+    }
+    .guide-summary .row-left {
+      flex: 1 1 auto;
+      min-width: 0;
     }
     .guide-summary::-webkit-details-marker { display: none; }
     .guide-summary:hover {
@@ -1106,6 +1161,29 @@
       stroke-linecap: round;
       stroke-linejoin: round;
     }
+
+    @media (max-width: 360px) {
+      body {
+        padding: 8px 10px 14px;
+      }
+      .switch-strip {
+        grid-template-columns: 1fr;
+      }
+      .switch-cell + .switch-cell {
+        border-left: 0;
+        border-top: 1px solid color-mix(in srgb, var(--ag-border) 75%, transparent);
+      }
+      .meter-grid {
+        grid-template-columns: 1fr;
+      }
+      .account-manage-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .account-manage-row .row-actions {
+        justify-content: flex-end;
+      }
+    }
   </style>
 </head>
 <body>
@@ -1143,7 +1221,7 @@
       </div>
       <div class="hero-main" id="heroAuthBody" hidden>
         <div class="hero-top">
-          <div>
+          <div class="hero-top-meta">
             <span class="eyebrow">可用计算单元</span>
             <span class="account-sub-email" id="activeAccountEmail"></span>
           </div>
