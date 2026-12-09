@@ -8,31 +8,38 @@
   <style>
     :root {
       color-scheme: light dark;
-      --ag-bg: var(--background, #0c0d10);
-      --ag-fg: var(--foreground, #f3f4f6);
-      --ag-muted: var(--muted-foreground, #8e929b);
-      --ag-border: var(--border, rgba(255, 255, 255, 0.09));
-      --ag-surface: color-mix(in srgb, var(--ag-fg) 3.5%, transparent);
-      --ag-surface-hover: color-mix(in srgb, var(--ag-fg) 6.5%, transparent);
-      --ag-surface-strong: color-mix(in srgb, var(--ag-fg) 7.5%, transparent);
-      --ag-primary: var(--primary, #3b82f6);
-      --ag-primary-fg: var(--primary-foreground, #ffffff);
-      --ag-green: #22c55e;
-      --ag-green-soft: rgba(34, 197, 94, 0.14);
+      --ag-bg: var(--background, #141416);
+      --ag-fg: var(--foreground, #ececef);
+      --ag-muted: var(--muted-foreground, #8b8e98);
+      --ag-border: var(--border, rgba(255, 255, 255, 0.08));
+      --ag-surface: var(--card, color-mix(in srgb, var(--ag-fg) 2.6%, transparent));
+      --ag-surface-hover: color-mix(in srgb, var(--ag-fg) 5.5%, transparent);
+      --ag-surface-strong: color-mix(in srgb, var(--ag-fg) 6.5%, transparent);
+      --ag-accent: var(--primary, #3b82f6);
+      --ag-primary: color-mix(in srgb, var(--ag-fg) 90%, transparent);
+      --ag-primary-hover: var(--ag-fg);
+      --ag-primary-fg: var(--ag-bg);
+      --ag-green: #34d399;
+      --ag-green-soft: rgba(52, 211, 153, 0.12);
       --ag-green-text: #4ade80;
       --ag-amber: #f59e0b;
-      --ag-amber-soft: rgba(245, 158, 11, 0.14);
+      --ag-amber-soft: rgba(245, 158, 11, 0.12);
       --ag-amber-text: #fbbf24;
       --ag-red: #ef4444;
-      --ag-red-soft: rgba(239, 68, 68, 0.13);
+      --ag-red-soft: rgba(239, 68, 68, 0.12);
       --ag-red-text: #f87171;
-      --radius-lg: 12px;
-      --radius-md: 9px;
-      --radius-sm: 7px;
+      --radius-lg: 10px;
+      --radius-md: 8px;
+      --radius-sm: 6px;
     }
 
     @media (prefers-color-scheme: light) {
       :root {
+        --ag-bg: var(--background, #ffffff);
+        --ag-fg: var(--foreground, #18181b);
+        --ag-muted: var(--muted-foreground, #71717a);
+        --ag-border: var(--border, rgba(24, 24, 27, 0.1));
+        --ag-green: #16a34a;
         --ag-green-text: #15803d;
         --ag-amber-text: #b45309;
         --ag-red-text: #dc2626;
@@ -46,14 +53,14 @@
       padding: 10px 12px 16px;
       background: var(--ag-bg);
       color: var(--ag-fg);
-      font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font: 12.5px/1.45 var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
       -webkit-font-smoothing: antialiased;
     }
 
     .app {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
       max-width: 640px;
       margin: 0 auto;
     }
@@ -76,8 +83,8 @@
     }
 
     .status-dot {
-      width: 7px;
-      height: 7px;
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
       background: var(--ag-muted);
       flex-shrink: 0;
@@ -85,16 +92,14 @@
     }
     .status-dot.online {
       background: var(--ag-green);
-      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18);
     }
     .status-dot.queuing {
       background: var(--ag-amber);
-      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+      box-shadow: 0 0 0 2.5px rgba(245, 158, 11, 0.2);
       animation: pulse-amber 1.6s ease-in-out infinite;
     }
     .status-dot.error {
       background: var(--ag-red);
-      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
     }
 
     @keyframes pulse-amber {
@@ -218,8 +223,8 @@
       color: var(--ag-green-text);
     }
     .banner.info {
-      background: color-mix(in srgb, var(--ag-primary) 12%, transparent);
-      border: 1px solid color-mix(in srgb, var(--ag-primary) 28%, transparent);
+      background: color-mix(in srgb, var(--ag-accent) 10%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-accent) 24%, transparent);
       color: var(--ag-fg);
     }
     .proxy-switch-box {
@@ -244,32 +249,32 @@
       color: var(--ag-fg);
       border-radius: 6px;
       padding: 3px 8px;
-      font: 11px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font: 11px/1.35 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
       cursor: pointer;
       transition: background 120ms ease, border-color 120ms ease;
     }
     .proxy-cand-btn:hover {
-      background: color-mix(in srgb, var(--ag-primary) 16%, transparent);
-      border-color: color-mix(in srgb, var(--ag-primary) 45%, transparent);
+      background: color-mix(in srgb, var(--ag-fg) 10%, transparent);
+      border-color: color-mix(in srgb, var(--ag-fg) 26%, transparent);
     }
     .proxy-cand-btn.active {
-      border-color: var(--ag-primary);
-      background: color-mix(in srgb, var(--ag-primary) 18%, transparent);
+      border-color: color-mix(in srgb, var(--ag-fg) 38%, transparent);
+      background: color-mix(in srgb, var(--ag-fg) 12%, transparent);
     }
 
     /* ==================== 核心余额 Hero 卡片 ==================== */
     .surface {
       border-radius: var(--radius-lg);
       background: var(--ag-surface);
-      border: 1px solid color-mix(in srgb, var(--ag-border) 85%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 82%, transparent);
       overflow: hidden;
     }
 
     .hero-main {
-      padding: 13px 14px 12px;
+      padding: 12px 13px 11px;
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 5px;
     }
 
     .hero-top {
@@ -290,21 +295,24 @@
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      height: 20px;
+      height: 19px;
       padding: 0 7px;
-      border-radius: 999px;
-      font-size: 10.5px;
+      border-radius: 5px;
+      border: 1px solid color-mix(in srgb, var(--ag-border) 90%, transparent);
+      font-size: 10px;
       font-weight: 600;
       letter-spacing: 0.03em;
       background: var(--ag-surface-strong);
       color: var(--ag-muted);
     }
     .tier-badge[data-tone="pro"] {
-      background: var(--ag-amber-soft);
+      background: rgba(245, 158, 11, 0.08);
+      border-color: rgba(245, 158, 11, 0.22);
       color: var(--ag-amber-text);
     }
     .tier-badge[data-tone="proplus"] {
-      background: var(--ag-green-soft);
+      background: rgba(52, 211, 153, 0.08);
+      border-color: rgba(52, 211, 153, 0.24);
       color: var(--ag-green-text);
     }
 
@@ -419,19 +427,19 @@
       align-items: center;
       flex-wrap: wrap;
       gap: 5px;
-      padding: 8px 12px;
-      border-bottom: 1px solid color-mix(in srgb, var(--ag-border) 75%, transparent);
+      padding: 7px 12px;
+      border-bottom: 1px solid color-mix(in srgb, var(--ag-border) 70%, transparent);
     }
     .account-pill {
       appearance: none;
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      height: 24px;
+      height: 23px;
       padding: 0 8px;
-      border-radius: 999px;
-      border: 1px solid var(--ag-border);
-      background: var(--ag-surface-strong);
+      border-radius: 6px;
+      border: 1px solid transparent;
+      background: color-mix(in srgb, var(--ag-fg) 4%, transparent);
       color: var(--ag-muted);
       font: inherit;
       font-size: 11px;
@@ -444,14 +452,14 @@
       color: var(--ag-fg);
     }
     .account-pill.active {
-      border-color: color-mix(in srgb, var(--ag-primary) 55%, transparent);
-      background: color-mix(in srgb, var(--ag-primary) 16%, transparent);
+      border-color: color-mix(in srgb, var(--ag-fg) 22%, transparent);
+      background: color-mix(in srgb, var(--ag-fg) 10%, transparent);
       color: var(--ag-fg);
-      font-weight: 600;
+      font-weight: 550;
     }
     .account-pill .pill-cu {
       font-variant-numeric: tabular-nums;
-      opacity: 0.9;
+      opacity: 0.85;
     }
     .account-pill .pill-rt {
       font-size: 10px;
@@ -465,10 +473,10 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      height: 24px;
+      height: 23px;
       padding: 0 8px;
-      border-radius: 999px;
-      border: 1px dashed var(--ag-border);
+      border-radius: 6px;
+      border: 1px dashed color-mix(in srgb, var(--ag-border) 95%, transparent);
       background: transparent;
       color: var(--ag-muted);
       font: inherit;
@@ -479,7 +487,7 @@
     .account-add-btn:hover {
       background: var(--ag-surface-hover);
       color: var(--ag-fg);
-      border-color: var(--ag-primary);
+      border-color: color-mix(in srgb, var(--ag-fg) 30%, transparent);
     }
     .account-sub-email {
       font-size: 11px;
@@ -526,10 +534,10 @@
 
     .toggle-track {
       position: relative;
-      width: 30px;
-      height: 17px;
+      width: 28px;
+      height: 15px;
       border-radius: 999px;
-      background: color-mix(in srgb, var(--ag-fg) 18%, transparent);
+      background: color-mix(in srgb, var(--ag-fg) 15%, transparent);
       flex-shrink: 0;
       transition: background 160ms ease;
     }
@@ -538,23 +546,24 @@
       position: absolute;
       top: 2px;
       left: 2px;
-      width: 13px;
-      height: 13px;
+      width: 11px;
+      height: 11px;
       border-radius: 50%;
-      background: #ffffff;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
-      transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+      background: var(--ag-muted);
+      transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background 160ms ease;
     }
     .switch-cell[aria-checked="true"] .toggle-track {
-      background: var(--ag-green);
+      background: color-mix(in srgb, var(--ag-fg) 84%, transparent);
     }
     .switch-cell[aria-checked="true"] .toggle-track::after {
+      background: var(--ag-bg);
       transform: translateX(13px);
     }
     .switch-cell[data-mode="pending_restart"] .toggle-track {
-      background: var(--ag-amber);
+      background: rgba(245, 158, 11, 0.72);
     }
     .switch-cell[data-mode="pending_restart"] .toggle-track::after {
+      background: var(--ag-bg);
       transform: translateX(13px);
     }
 
@@ -684,10 +693,11 @@
       background: var(--ag-primary);
       color: var(--ag-primary-fg);
       border-color: transparent;
+      font-weight: 550;
     }
     .btn-primary:hover:not(:disabled) {
-      background: var(--ag-primary);
-      opacity: 0.9;
+      background: var(--ag-primary-hover);
+      opacity: 1;
     }
     .btn-danger {
       background: var(--ag-red-soft);
@@ -728,22 +738,22 @@
       transition: border-color 140ms ease, box-shadow 140ms ease;
     }
     .input:focus, .select:focus, .textarea:focus {
-      border-color: var(--ag-primary);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--ag-primary) 22%, transparent);
+      border-color: color-mix(in srgb, var(--ag-fg) 32%, transparent);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--ag-fg) 10%, transparent);
     }
     .select {
-      height: 32px;
+      height: 30px;
       padding: 0 9px;
       cursor: pointer;
     }
     .select option {
-      background: var(--background, #14151a);
-      color: var(--foreground, #f3f4f6);
+      background: var(--background, #141416);
+      color: var(--foreground, #ececef);
     }
     .textarea {
       min-height: 70px;
       resize: vertical;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
       font-size: 11px;
       line-height: 1.45;
     }
@@ -764,46 +774,28 @@
       transition: background 120ms ease, color 120ms ease;
     }
     .step-chip:hover {
-      background: color-mix(in srgb, var(--ag-primary) 16%, transparent);
+      background: color-mix(in srgb, var(--ag-fg) 12%, transparent);
       color: var(--ag-fg);
     }
 
     /* ==================== 实例列表与资源条 ==================== */
     .empty-state {
-      padding: 16px 14px;
+      padding: 10px 12px;
       display: flex;
       align-items: center;
-      gap: 11px;
+      justify-content: space-between;
+      gap: 10px;
       color: var(--ag-muted);
-    }
-    .empty-icon {
-      width: 32px;
-      height: 32px;
-      border-radius: var(--radius-md);
-      background: var(--ag-surface-strong);
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      color: var(--ag-muted);
-    }
-    .empty-icon svg {
-      width: 16px;
-      height: 16px;
-      stroke: currentColor;
-      fill: none;
-      stroke-width: 1.7;
     }
     .empty-title {
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 500;
-      color: var(--ag-fg);
-      opacity: 0.85;
+      color: var(--ag-muted);
     }
     .empty-sub {
-      font-size: 11px;
+      font-size: 10.5px;
       color: var(--ag-muted);
-      margin-top: 1px;
+      opacity: 0.78;
     }
 
     .rt-list {
@@ -870,7 +862,7 @@
     }
 
     .meter-track {
-      height: 4px;
+      height: 2.5px;
       border-radius: 999px;
       background: color-mix(in srgb, var(--ag-fg) 10%, transparent);
       overflow: hidden;
@@ -878,7 +870,7 @@
     .meter-fill {
       height: 100%;
       border-radius: 999px;
-      background: var(--ag-primary);
+      background: var(--ag-accent);
       transition: width 220ms ease;
     }
     .meter[data-tone="warning"] .meter-fill { background: var(--ag-amber); }
@@ -999,19 +991,42 @@
       overflow-y: auto;
     }
 
-    /* ==================== 底部保活说明 ==================== */
+    /* ==================== 底部保活说明（可折叠） ==================== */
     .guide-card {
-      padding: 10px 12px;
+      padding: 0;
+    }
+    .guide-summary {
+      list-style: none;
       display: flex;
-      flex-direction: column;
-      gap: 7px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      cursor: pointer;
+      user-select: none;
+      transition: background 120ms ease;
+    }
+    .guide-summary::-webkit-details-marker { display: none; }
+    .guide-summary:hover {
+      background: var(--ag-surface-hover);
+    }
+    .guide-chev {
+      display: inline-flex;
+      color: var(--ag-muted);
+      transition: transform 150ms ease;
+      flex-shrink: 0;
+    }
+    .guide-card[open] .guide-chev {
+      transform: rotate(90deg);
     }
 
     .guide-list {
       list-style: none;
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 6px;
+      padding: 8px 12px 11px;
+      border-top: 1px solid color-mix(in srgb, var(--ag-border) 68%, transparent);
       font-size: 11px;
       line-height: 1.5;
       color: var(--ag-muted);
@@ -1222,15 +1237,18 @@
       <pre class="update-notes" id="updateNotes" hidden></pre>
     </section>
 
-    <!-- 底部后台保活、Token 刷新与 MCP 注入说明 -->
-    <section class="surface guide-card" id="keepAliveGuideCard">
-      <div class="row">
+    <!-- 底部后台保活、Token 刷新与 MCP 注入说明（默认折叠，保持主界面简洁） -->
+    <details class="surface guide-card" id="keepAliveGuideCard">
+      <summary class="guide-summary">
         <div class="row-left">
-          <span class="section-title">运行机制与能力说明</span>
+          <span class="guide-chev" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+          </span>
+          <span class="section-title">运行机制与说明</span>
           <span class="count-tag" id="mcpStatusTag" hidden>MCP 已注入</span>
         </div>
         <span class="guide-stats" id="keepAliveStatsText">每 4 分钟独立调度</span>
-      </div>
+      </summary>
       <ul class="guide-list">
         <li><strong>独立后台保活</strong>：Sidecar 每 4 分钟巡检并向空闲内核发静默 WebSocket 心跳（重置约 90m 闲置释放倒计时），忙碌内核仅发状态探针不干扰训练；关闭本窗口或概览后仍持续生效。</li>
         <li><strong>Token 自动续期</strong>：Google 签发的 OAuth 令牌与实例代理凭证均约 60m 失效，<strong>本插件后台进程</strong>会自动用 <code>refresh_token</code> 换新令牌并在巡检时拉取新代理凭证，避免 1 小时后因凭证过期导致监控、保活和抢算力中断；凭证轮换<strong>不会回收或重启云端实例</strong>，仅在 GCP 测试模式下 Refresh Token 约 7 天过期时需重新登录。</li>
@@ -1238,7 +1256,7 @@
         <li><strong>免 TUN 代理与智能退让</strong>：内置 HTTP / HTTPS / SOCKS5 与 WebSocket 代理隧道（设置页可一键自动检测并测试连通，即时生效无需重启）；若检测到 Agy Powertools 或其他插件已开启免 TUN，本插件会自动智能退让并直接复用其代理；未配置时自动回退系统代理，不可用再直连。</li>
         <li><strong>时长与额度上限</strong>：保活仅防闲置断开，Colab 单次最长运行上限（Free 约 12h / Pro 约 24h）及 CU 耗尽仍会触发回收。</li>
       </ul>
-    </section>
+    </details>
   </div>
 
   <!-- 独立 OAuth 设置子视图（切换展示，不向下挤压主界面） -->
@@ -1953,7 +1971,7 @@
           el.mcpStatusTag.hidden = false;
           el.mcpStatusTag.className = `count-tag${state.mcpBridge.ready ? ' ok' : ''}`;
           el.mcpStatusTag.textContent = state.mcpBridge.ready
-            ? `MCP 已注入 · ${state.mcpBridge.toolsCount || 7} 工具`
+            ? `MCP 已注入 · ${state.mcpBridge.toolsCount || 8} 工具`
             : 'MCP 待就绪';
         } else {
           el.mcpStatusTag.hidden = true;
@@ -2086,13 +2104,8 @@
         if (count === 0) {
           el.runtimesList.innerHTML = `
             <div class="surface empty-state">
-              <span class="empty-icon">
-                <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/><line x1="20" y1="9" x2="23" y2="9"/><line x1="20" y1="14" x2="23" y2="14"/><line x1="1" y1="9" x2="4" y2="9"/><line x1="1" y1="14" x2="4" y2="14"/></svg>
-              </span>
-              <div>
-                <div class="empty-title">暂无运行中实例</div>
-                <div class="empty-sub">在下方选择 GPU / CPU 规格即可排队分配</div>
-              </div>
+              <span class="empty-title">暂无运行中实例</span>
+              <span class="empty-sub">在下方选规格即可排队</span>
             </div>
           `;
           return;

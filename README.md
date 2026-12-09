@@ -124,4 +124,6 @@ git clone https://github.com/cyscjl/agy-colab-panel.git "$env:USERPROFILE\.gemin
 
 ## 协议与链接
 - **开源协议**：<a href="LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
-- **友情链接**：<a href="https://linux.do/" target="_blank" rel="noopener noreferrer">LINUX DO</a> - 新的理想型社区
+- **友情链接**：
+  - <a href="https://github.com/WhiteBr1ck/agy-powertools" target="_blank" rel="noopener noreferrer">Agy Powertools</a> - Antigravity 2.0 本地增强插件（上下文与用量统计、多账号切换、额度估算、免 TUN 代理、第三方模型子代理）
+  - <a href="https://linux.do/" target="_blank" rel="noopener noreferrer">LINUX DO</a> - 新的理想型社区

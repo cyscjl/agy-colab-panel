@@ -2072,7 +2072,7 @@ app.api('/api/panel/status', async () => {
     mcpBridge: {
       ready: fs.existsSync(BRIDGE_PATH),
       serverName: 'agy-colab-panel-sniper',
-      toolsCount: 7,
+      toolsCount: 8,
     },
     authenticated: Boolean(auth.authenticated),
   };

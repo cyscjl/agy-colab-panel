@@ -21,6 +21,9 @@ All notable changes to `agy-colab-panel` are documented in this file.
   - 扩展 CDP 回环目标识别（同时兼容 `http:` / `https:` 回环、扩展路径与标题匹配、支持 `ANTIGRAVITY_CDP_PORT` 环境变量），并在轮询中校验注入脚本版本以支持 Sidecar 热更新后自动升级注入 UI。
   - 升级快捷填入输入框逻辑：排除插件自身表单元素、仅匹配可见编辑器，并同时兼容 `<textarea>` 与 `contenteditable` 富文本输入框，失败自动降级剪贴板。
   - 为注入样式补齐 CSS 变量回退值，防止客户端主题变量调整导致样式异常。
+- **统一 Antigravity 原生极简视觉风格**（`sidecars/colab/index.html`、`sidecars/colab/native-overview.mjs`）：
+  - 原生插件窗口对齐 Antigravity 中性暗/浅色画布与卡片层级，将主按钮与开关调整为克制的单色体系，压缩空实例占位并默认折叠底部「运行机制与说明」。
+  - 右侧「概览」嵌入卡片去除多层嵌套边框与虚线框，扁平化为与原生「概览 / 当前额度」一致的细分割线与紧凑控件布局。
 - 修复 Windows 并发写入 JSON 临时文件名冲突与 `EPERM`/`EBUSY` 偶发重命名失败问题；修复设置页移除非当前激活账号时误清当前视图的问题；`mcp-server.mjs` 改为动态读取 `plugin.json` 版本号。
 
 ## [1.3.0] - 2026-12-03
