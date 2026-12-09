@@ -1077,6 +1077,24 @@
       border-radius: 5px;
       white-space: nowrap;
     }
+    .rt-acc-chip {
+      font-size: 10px;
+      font-weight: 550;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--ag-fg) 7%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ag-border) 90%, transparent);
+      color: var(--ag-muted);
+      white-space: nowrap;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .rt-acc-chip.active {
+      background: rgba(59, 130, 246, 0.14);
+      border-color: rgba(59, 130, 246, 0.28);
+      color: #60a5fa;
+    }
 
     .meter-grid {
       display: grid;
@@ -1813,6 +1831,7 @@
         ccuInfo: null,
         hasBalanceScope: false,
         runtimes: [],
+        allRuntimes: [],
         specs: [],
         keepAliveEnabled: true,
         keepAliveStats: null,
@@ -1905,6 +1924,7 @@
         state.subscription = ov.subscription || {};
         state.ccuInfo = ov.ccu_info || null;
         state.runtimes = ov.runtimes || [];
+        if (Array.isArray(ov.all_runtimes)) state.allRuntimes = ov.all_runtimes;
         state.specs = ov.specs || [];
         state.needsReauth = Boolean(ov.needs_reauth);
         state.permPending = Boolean(ov.perm_pending);
@@ -2641,29 +2661,40 @@
         renderProxySettings();
       }
 
+      function getDisplayRuntimes() {
+        if (Array.isArray(state.allRuntimes) && state.allRuntimes.length > 0) {
+          return state.allRuntimes;
+        }
+        const activeId = state.activeAccount?.id || '';
+        const activeLabel = state.activeAccount?.label || state.activeAccount?.email || '';
+        const activeEmail = state.activeAccount?.email || '';
+        return (Array.isArray(state.runtimes) ? state.runtimes : []).map((rt) => ({
+          ...rt,
+          account_id: rt.account_id || activeId,
+          account_label: rt.account_label || activeLabel,
+          account_email: rt.account_email || activeEmail,
+          account_active: rt.account_active !== undefined ? rt.account_active : true,
+        }));
+      }
+
       function renderRuntimes() {
-        el.runtimesSection.hidden = !state.authenticated;
-        if (!state.authenticated) return;
+        el.runtimesSection.hidden = !state.authenticated && (!Array.isArray(state.allRuntimes) || state.allRuntimes.length === 0);
+        if (el.runtimesSection.hidden) return;
 
         const tier = formatTier(state.subscription);
-        const count = state.runtimes.length;
+        const displayList = getDisplayRuntimes();
+        const count = displayList.length;
         const multiAcc = Array.isArray(state.accounts) && state.accounts.length > 1;
-        const activeLabel = state.activeAccount?.label || state.activeAccount?.email || '';
         el.rtCountPill.textContent = `${count} 台`;
         el.rtCountPill.className = `count-tag${count > 0 ? ' ok' : ''}`;
-        el.rtAccountTag.hidden = !(multiAcc && activeLabel);
-        if (multiAcc && activeLabel) el.rtAccountTag.textContent = activeLabel;
-
-        const otherRts = multiAcc
-          ? state.accounts.filter((a) => !a.active).reduce((sum, a) => sum + (Number(a.active_runtimes) || 0), 0)
-          : 0;
-        el.rtOtherSummary.hidden = otherRts <= 0;
-        if (otherRts > 0) el.rtOtherSummary.textContent = `其他账号 ${otherRts} 台运行中`;
+        el.rtAccountTag.hidden = !multiAcc;
+        if (multiAcc) el.rtAccountTag.textContent = '全部账号';
+        el.rtOtherSummary.hidden = true;
 
         if (count === 0) {
           el.runtimesList.innerHTML = `
             <div class="surface empty-state">
-              <span class="empty-title">${multiAcc && activeLabel ? `${escapeHtml(activeLabel)} 暂无运行中实例` : '暂无运行中实例'}</span>
+              <span class="empty-title">${multiAcc ? '全部账号暂无运行中实例' : '暂无运行中实例'}</span>
               <span class="empty-sub">在下方选规格即可排队</span>
             </div>
           `;
@@ -2671,7 +2702,7 @@
         }
 
         const now = Date.now();
-        el.runtimesList.innerHTML = state.runtimes.map((rt, idx) => {
+        el.runtimesList.innerHTML = displayList.map((rt, idx) => {
           const spec = rt.runtimeSpec || {};
           const conn = rt.connectionInfo || {};
           const jst = rt.jupyterStatus || {};
@@ -2681,6 +2712,11 @@
           const shape = formatShapeLabel(spec.shape);
           const region = parseRegionFromUrl(conn.url);
           const shortId = String(rt.name || '').replace(/^runtimes\//, '').slice(0, 12);
+          const ownerId = rt.account_id || state.activeAccount?.id || '';
+          const ownerLabel = rt.account_label || state.activeAccount?.label || ownerId;
+          const ownerEmail = rt.account_email || state.activeAccount?.email || '';
+          const ownerActive = Boolean(rt.account_active || (ownerId && ownerId === state.activeAccount?.id));
+          const ownerTierStr = rt.account_tier || tier.label;
 
           const startedMs = jst.started ? new Date(jst.started).getTime() : NaN;
           const lastActMs = jst.last_activity ? new Date(jst.last_activity).getTime() : NaN;
@@ -2688,7 +2724,7 @@
 
           const upMs = Number.isFinite(startedMs) ? Math.max(0, now - startedMs) : null;
           const idleMs = Number.isFinite(lastActMs) ? Math.max(0, now - lastActMs) : null;
-          const maxLifeHours = tier.label.includes('PRO') ? 24 : 12;
+          const maxLifeHours = ownerTierStr.includes('PRO') ? 24 : 12;
           const idleReleaseMs = idleMs != null ? Math.max(0, 90 * 60000 - idleMs) : null;
           const lifeReleaseMs = upMs != null ? Math.max(0, maxLifeHours * 3600000 - upMs) : null;
           const idleWarn = idleMs != null && idleMs >= 20 * 60000 && !(jst.kernels > 0 && jst.connections > 0);
@@ -2800,17 +2836,18 @@
           return `
             <div class="surface rt-card">
               <div class="row">
-                <div class="row-left" title="实例 ID: ${escapeHtml(shortId || rt.name || '-')} | 费率: ~${rate.cuPerHour.toFixed(2)} CU/h">
+                <div class="row-left" title="所属账号: ${escapeHtml(ownerEmail || ownerLabel)} | 实例 ID: ${escapeHtml(shortId || rt.name || '-')} | 费率: ~${rate.cuPerHour.toFixed(2)} CU/h">
                   <span class="status-dot online"></span>
                   <span class="rt-name">${escapeHtml(accel)}</span>
                   <span class="rt-chip">${escapeHtml(shape)}</span>
+                  ${ownerLabel ? `<span class="rt-acc-chip${ownerActive ? ' active' : ''}" title="所属账号: ${escapeHtml(ownerEmail || ownerLabel)}">${escapeHtml(ownerLabel)}</span>` : ''}
                   ${region ? `<span class="rt-chip" title="机房区域: ${escapeHtml(region.code)}">${escapeHtml(region.label)}</span>` : ''}
                   <span class="rt-chip">${rate.cuPerHour.toFixed(1)} CU/h</span>
                 </div>
                 <div class="row-actions">
-                  <button type="button" class="btn btn-sm" data-action="keepalive-now" title="立即执行一次保活心跳并重置闲置倒计时">续期</button>
+                  <button type="button" class="btn btn-sm" data-action="keepalive-now" data-account-id="${escapeHtml(ownerId)}" title="立即对该实例所属账号执行保活心跳并重置闲置倒计时">续期</button>
                   <button type="button" class="btn btn-sm btn-ghost" data-action="copy-rt" data-idx="${idx}" title="复制实例信息摘要">复制</button>
-                  <button type="button" class="btn btn-sm btn-danger" data-action="delete-rt" data-idx="${idx}">释放</button>
+                  <button type="button" class="btn btn-sm btn-danger" data-action="delete-rt" data-idx="${idx}" data-account-id="${escapeHtml(ownerId)}">释放</button>
                 </div>
               </div>
               ${meters.length ? `<div class="meter-grid">${meters.join('')}</div>` : ''}
@@ -3034,6 +3071,7 @@
         if (typeof snap.client_id_preview === 'string') state.clientIdPreview = snap.client_id_preview;
         if (typeof snap.quota_project_id === 'string') state.quotaProjectId = snap.quota_project_id;
         if (Array.isArray(snap.accounts)) state.accounts = snap.accounts;
+        if (Array.isArray(snap.all_runtimes)) state.allRuntimes = snap.all_runtimes;
         if (snap.active_account !== undefined) state.activeAccount = snap.active_account || null;
         const nextActiveId = state.activeAccount?.id || '';
         if (typeof snap.login_state === 'string') state.loginState = snap.login_state;
@@ -3787,12 +3825,20 @@
         if (!btn) return;
         const action = btn.getAttribute('data-action');
         if (action === 'keepalive-now') {
+          const targetAccId = btn.getAttribute('data-account-id') || '';
           btn.disabled = true;
           try {
-            const res = await callApi('/api/runtime/keepalive', { enabled: state.keepAliveEnabled, trigger: true });
+            const res = await callApi('/api/runtime/keepalive', {
+              enabled: state.keepAliveEnabled,
+              trigger: true,
+              ...(targetAccId ? { account_id: targetAccId } : {}),
+            });
             if (res.ok === false) throw new Error(res.error || '续期失败');
-            if (res.runtimes) state.runtimes = res.runtimes;
+            if (res.runtimes && (!targetAccId || targetAccId === state.activeAccount?.id)) state.runtimes = res.runtimes;
+            if (Array.isArray(res.all_runtimes)) state.allRuntimes = res.all_runtimes;
+            if (Array.isArray(res.accounts)) state.accounts = res.accounts;
             showToast('已续期保活');
+            renderHeroAndSwitches();
             renderRuntimes();
           } catch (err) {
             state.error = err.message || String(err);
@@ -3802,13 +3848,17 @@
           }
         } else if (action === 'copy-rt') {
           const idx = Number(btn.getAttribute('data-idx'));
-          const rt = state.runtimes[idx];
+          const rt = getDisplayRuntimes()[idx];
           if (!rt) return;
           const spec = rt.runtimeSpec || {};
           const conn = rt.connectionInfo || {};
           const accel = spec.accelerator && spec.accelerator !== 'NONE' ? spec.accelerator : 'CPU';
+          const ownerInfo = rt.account_label
+            ? `${rt.account_label}${rt.account_email && rt.account_email !== rt.account_label ? ` (${rt.account_email})` : ''}`
+            : (rt.account_email || '');
           const summary = [
             '当前 Google Colab 实例信息：',
+            ownerInfo ? `- 所属账号：${ownerInfo}` : null,
             `- 实例名：${rt.name || '未知'}`,
             `- 算力规格：${accel} (${formatShapeLabel(spec.shape)} / ${spec.variant || 'DEFAULT'})`,
             conn.url ? `- 代理地址：${conn.url}` : null,
@@ -3818,13 +3868,14 @@
           navigator.clipboard?.writeText(summary).then(() => showToast('已复制实例信息'));
         } else if (action === 'delete-rt') {
           const idx = Number(btn.getAttribute('data-idx'));
-          const rt = state.runtimes[idx];
+          const rt = getDisplayRuntimes()[idx];
           if (!rt?.name) return;
+          const targetAccId = btn.getAttribute('data-account-id') || rt.account_id || state.activeAccount?.id || '';
           btn.disabled = true;
           try {
             const res = await callApi('/api/runtime/delete', {
               name: rt.name,
-              ...(state.activeAccount?.id ? { account_id: state.activeAccount.id } : {}),
+              ...(targetAccId ? { account_id: targetAccId } : {}),
             });
             if (res.ok === false) throw new Error(res.error || '释放失败');
             showToast('已释放实例');

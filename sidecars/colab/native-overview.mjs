@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const INJECTED_SCRIPT_VERSION = '1.13.1-multi';
+export const INJECTED_SCRIPT_VERSION = '1.13.2-multi';
 
 export function getDevToolsPortFile() {
   if (process.env.ANTIGRAVITY_CDP_PORT_FILE) return process.env.ANTIGRAVITY_CDP_PORT_FILE;
@@ -213,6 +213,8 @@ export function buildInjectedScript(origin) {
       .cb-tier[data-tone=proplus] { background: rgba(52, 211, 153, 0.08); border-color: rgba(52, 211, 153, 0.24); color: #4ade80; }
 
       .cb-chip { display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 500; background: color-mix(in srgb, var(--cb-fg) 6%, transparent); color: var(--cb-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .cb-acc-chip { display: inline-flex; align-items: center; height: 17px; max-width: 116px; overflow: hidden; text-overflow: ellipsis; padding: 0 5px; border-radius: 999px; font-size: 9.5px; font-weight: 550; background: color-mix(in srgb, var(--cb-fg) 7%, transparent); border: 1px solid color-mix(in srgb, var(--cb-border) 85%, transparent); color: var(--cb-muted); white-space: nowrap; }
+      .cb-acc-chip.active { background: rgba(59, 130, 246, 0.14); border-color: rgba(59, 130, 246, 0.28); color: #60a5fa; }
 
       .cb-icon-btn { appearance: none; width: 22px; height: 22px; border-radius: 5px; border: 1px solid transparent; background: transparent; color: var(--cb-muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; transition: background 120ms ease, color 120ms ease; }
       .cb-icon-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--cb-fg) 8%, transparent); color: var(--cb-fg); }
@@ -311,6 +313,7 @@ export function buildInjectedScript(origin) {
     ccuInfo: null,
     hasBalanceScope: false,
     runtimes: [],
+    allRuntimes: [],
     specs: [],
     keepAliveEnabled: true,
     selectedSpecKey: (() => { try { return localStorage.getItem(STORAGE_SPEC_KEY) || ''; } catch { return ''; } })(),
@@ -364,6 +367,7 @@ export function buildInjectedScript(origin) {
     state.subscription = ov.subscription || {};
     state.ccuInfo = ov.ccu_info || null;
     state.runtimes = ov.runtimes || [];
+    if (Array.isArray(ov.all_runtimes)) state.allRuntimes = ov.all_runtimes;
     state.specs = ov.specs || [];
     state.needsReauth = Boolean(ov.needs_reauth);
     state.permPending = Boolean(ov.perm_pending);
@@ -377,6 +381,22 @@ export function buildInjectedScript(origin) {
     }
     state.error = ov.errors && ov.errors.length ? ov.errors.join(' | ') : '';
     return true;
+  }
+
+  function getDisplayRuntimes() {
+    if (Array.isArray(state.allRuntimes) && state.allRuntimes.length > 0) {
+      return state.allRuntimes;
+    }
+    const activeId = state.activeAccount?.id || '';
+    const activeLabel = state.activeAccount?.label || state.activeAccount?.email || '';
+    const activeEmail = state.activeAccount?.email || '';
+    return (Array.isArray(state.runtimes) ? state.runtimes : []).map((rt) => ({
+      ...rt,
+      account_id: rt.account_id || activeId,
+      account_label: rt.account_label || activeLabel,
+      account_email: rt.account_email || activeEmail,
+      account_active: rt.account_active !== undefined ? rt.account_active : true,
+    }));
   }
 
   function showToast(msg) {
@@ -909,12 +929,10 @@ export function buildInjectedScript(origin) {
         } else {
           const multiAcc = Array.isArray(state.accounts) && state.accounts.length > 1;
           const activeLabel = state.activeAccount?.label || state.activeAccount?.email || '';
-          const otherRts = multiAcc
-            ? state.accounts.filter((a) => !a.active).reduce((sum, a) => sum + (Number(a.active_runtimes) || 0), 0)
-            : 0;
-          const rtHtml = state.runtimes.length === 0
-            ? \`<div class="cb-empty"><span>\${multiAcc && activeLabel ? \`\${escapeHtml(activeLabel)} 暂无实例\` : '暂无运行中实例'}</span><span class="cb-chip">\${otherRts > 0 ? \`其他账号 \${otherRts} 台\` : '0 台'}</span></div>\`
-            : state.runtimes.map((rt, idx) => {
+          const displayRuntimes = getDisplayRuntimes();
+          const rtHtml = displayRuntimes.length === 0
+            ? \`<div class="cb-empty"><span>\${multiAcc ? '全部账号暂无运行中实例' : '暂无运行中实例'}</span><span class="cb-chip">0 台</span></div>\`
+            : displayRuntimes.map((rt, idx) => {
                 const spec = rt.runtimeSpec || {};
                 const conn = rt.connectionInfo || {};
                 const jst = rt.jupyterStatus || {};
@@ -924,6 +942,11 @@ export function buildInjectedScript(origin) {
                 const shape = formatShapeLabel(spec.shape);
                 const region = parseRegionFromUrl(conn.url);
                 const shortId = String(rt.name || '').replace(/^runtimes\\//, '').slice(0, 12);
+                const ownerId = rt.account_id || state.activeAccount?.id || '';
+                const ownerLabel = rt.account_label || activeLabel || ownerId;
+                const ownerEmail = rt.account_email || state.activeAccount?.email || '';
+                const ownerActive = Boolean(rt.account_active || (ownerId && ownerId === state.activeAccount?.id));
+                const ownerTierStr = rt.account_tier || tier.label;
 
                 const now = Date.now();
                 const startedMs = jst.started ? new Date(jst.started).getTime() : NaN;
@@ -932,7 +955,7 @@ export function buildInjectedScript(origin) {
 
                 const upMs = Number.isFinite(startedMs) ? Math.max(0, now - startedMs) : null;
                 const idleMs = Number.isFinite(lastActMs) ? Math.max(0, now - lastActMs) : null;
-                const maxLifeHours = tier.label.includes('PRO') ? 24 : 12;
+                const maxLifeHours = ownerTierStr.includes('PRO') ? 24 : 12;
                 const idleReleaseMs = idleMs != null ? Math.max(0, 90 * 60000 - idleMs) : null;
                 const lifeReleaseMs = upMs != null ? Math.max(0, maxLifeHours * 3600000 - upMs) : null;
                 const idleWarn = idleMs != null && idleMs >= 20 * 60000 && !(jst.kernels > 0 && jst.connections > 0);
@@ -1027,16 +1050,17 @@ export function buildInjectedScript(origin) {
                 return \`
                   <div class="cb-surface">
                     <div class="cb-row">
-                      <div class="cb-left" style="font-weight:600;" title="实例 ID: \${escapeHtml(shortId || rt.name || '-')} | 费率: ~\${rate.cuPerHour.toFixed(2)} CU/h">
+                      <div class="cb-left" style="font-weight:600;" title="所属账号: \${escapeHtml(ownerEmail || ownerLabel)} | 实例 ID: \${escapeHtml(shortId || rt.name || '-')} | 费率: ~\${rate.cuPerHour.toFixed(2)} CU/h">
                         <span class="cb-dot online"></span>
                         <span>\${escapeHtml(accel)}</span>
                         <span class="cb-chip">\${escapeHtml(shape)}</span>
+                        \${ownerLabel ? \`<span class="cb-acc-chip \${ownerActive ? 'active' : ''}" title="所属账号: \${escapeHtml(ownerEmail || ownerLabel)}">\${escapeHtml(ownerLabel)}</span>\` : ''}
                         \${region ? \`<span class="cb-chip" title="机房区域: \${escapeHtml(region.code)}">\${escapeHtml(region.label)}</span>\` : ''}
                         <span class="cb-chip">\${rate.cuPerHour.toFixed(1)} CU/h</span>
                       </div>
                       <div style="display:flex;align-items:center;gap:4px;flex:none;">
-                        <button type="button" class="cb-btn cb-btn-sm" data-action="keepalive-now" title="立即执行保活心跳并重置闲置倒计时">续期</button>
-                        <button type="button" class="cb-btn cb-btn-sm cb-btn-danger" data-action="delete-rt" data-idx="\${idx}">释放</button>
+                        <button type="button" class="cb-btn cb-btn-sm" data-action="keepalive-now" data-account-id="\${escapeHtml(ownerId)}" title="立即对该实例所属账号执行保活心跳并重置闲置倒计时">续期</button>
+                        <button type="button" class="cb-btn cb-btn-sm cb-btn-danger" data-action="delete-rt" data-idx="\${idx}" data-account-id="\${escapeHtml(ownerId)}">释放</button>
                       </div>
                     </div>
                     \${meters.length ? \`<div class="cb-meter-grid">\${meters.join('')}</div>\` : ''}
@@ -1152,10 +1176,15 @@ export function buildInjectedScript(origin) {
       state.permRetryCount = 0;
       syncAll({ refreshOverview: true, silent: false, manual: true });
     } else if (action === 'keepalive-now') {
+      const targetAccId = btn.getAttribute('data-account-id') || '';
       btn.disabled = true;
-      callHost('runtime.keepalive', { enabled: true })
+      callHost('runtime.keepalive', {
+        enabled: true,
+        ...(targetAccId ? { account_id: targetAccId } : {}),
+      })
         .then((res) => {
-          if (res?.runtimes) state.runtimes = res.runtimes;
+          if (res?.runtimes && (!targetAccId || targetAccId === state.activeAccount?.id)) state.runtimes = res.runtimes;
+          if (Array.isArray(res?.all_runtimes)) state.allRuntimes = res.all_runtimes;
           if (Array.isArray(res?.accounts)) state.accounts = res.accounts;
           showToast('已续期保活');
           render();
@@ -1304,11 +1333,12 @@ export function buildInjectedScript(origin) {
       });
     } else if (action === 'delete-rt') {
       const idx = Number(btn.getAttribute('data-idx'));
-      const rt = state.runtimes[idx];
+      const rt = getDisplayRuntimes()[idx];
       if (!rt || !rt.name) return;
+      const targetAccId = btn.getAttribute('data-account-id') || rt.account_id || state.activeAccount?.id || '';
       callHost('runtime.delete', {
         name: rt.name,
-        ...(state.activeAccount?.id ? { account_id: state.activeAccount.id } : {}),
+        ...(targetAccId ? { account_id: targetAccId } : {}),
       })
         .then((res) => {
           if (res.ok === false) throw new Error(res.error || '释放失败');
@@ -1322,17 +1352,21 @@ export function buildInjectedScript(origin) {
     } else if (action === 'copy-rt') {
       const idx = Number(btn.getAttribute('data-idx'));
       const field = btn.getAttribute('data-field');
-      const val = state.runtimes[idx]?.connectionInfo?.[field];
+      const val = getDisplayRuntimes()[idx]?.connectionInfo?.[field];
       if (val) navigator.clipboard?.writeText(val).then(() => showToast(\`已复制 \${field.toUpperCase()}\`));
     } else if (action === 'send-rt') {
       const idx = Number(btn.getAttribute('data-idx'));
-      const rt = state.runtimes[idx];
+      const rt = getDisplayRuntimes()[idx];
       if (!rt) return;
       const spec = rt.runtimeSpec || {};
       const conn = rt.connectionInfo || {};
       const accel = spec.accelerator && spec.accelerator !== 'NONE' ? spec.accelerator : 'CPU';
+      const ownerInfo = rt.account_label
+        ? \`\${rt.account_label}\${rt.account_email && rt.account_email !== rt.account_label ? \` (\${rt.account_email})\` : ''}\`
+        : (rt.account_email || '');
       const summary = [
         '我已分配好一个 Google Colab 实例：',
+        ownerInfo ? \`- 所属账号：\${ownerInfo}\` : null,
         \`- 实例名：\${rt.name || '未知'}\`,
         \`- 算力规格：\${accel} (\${spec.shape || 'STANDARD'} / \${spec.variant || 'DEFAULT'})\`,
         conn.url ? \`- 代理地址：\${conn.url}\` : null,
@@ -1390,6 +1424,7 @@ export function buildInjectedScript(origin) {
     if (typeof snap.client_id_preview === 'string') state.clientIdPreview = snap.client_id_preview;
     if (typeof snap.quota_project_id === 'string') state.quotaProjectId = snap.quota_project_id;
     if (Array.isArray(snap.accounts)) state.accounts = snap.accounts;
+    if (Array.isArray(snap.all_runtimes)) state.allRuntimes = snap.all_runtimes;
     if (snap.active_account !== undefined) state.activeAccount = snap.active_account || null;
     const nextActiveId = state.activeAccount?.id || '';
     if (typeof snap.login_state === 'string') state.loginState = snap.login_state;

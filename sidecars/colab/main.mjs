@@ -1346,6 +1346,41 @@ function buildAccountsSummary(store = loadAccountsStore()) {
   });
 }
 
+function buildAllAccountsRuntimes(store = loadAccountsStore()) {
+  const activeId = store.active_account_id;
+  const ordered = [...store.accounts].sort((a, b) => {
+    if (a.id === activeId) return -1;
+    if (b.id === activeId) return 1;
+    return 0;
+  });
+  const list = [];
+  for (const acc of ordered) {
+    const rt = getAccountRuntime(acc.id);
+    const snap = rt.lastOverviewSnapshot;
+    const sum = rt.lastSummary;
+    const sub = sum?.subscription || snap?.subscription || {};
+    const tierCode = formatTierCode(sub);
+    const rts = Array.isArray(sum?.runtimes)
+      ? sum.runtimes
+      : Array.isArray(snap?.runtimes)
+        ? snap.runtimes
+        : [];
+    const label = acc.label || deriveAccountLabel(acc.email);
+    for (const item of rts) {
+      if (!item || typeof item !== 'object') continue;
+      list.push({
+        ...item,
+        account_id: acc.id,
+        account_label: label,
+        account_email: acc.email || '',
+        account_active: acc.id === activeId,
+        account_tier: tierCode,
+      });
+    }
+  }
+  return list;
+}
+
 function buildActiveAccountMeta(store = loadAccountsStore()) {
   const active = getActiveAccount(store);
   if (!active) return null;
@@ -1372,6 +1407,7 @@ function buildSyncSnapshot() {
     quota_project_id: cfg.quota_project_id,
     active_account: buildActiveAccountMeta(store),
     accounts: buildAccountsSummary(store),
+    all_runtimes: buildAllAccountsRuntimes(store),
     login_state: authState.status,
     login_error: authState.error,
     auth_url: authState.status === 'pending' ? authState.authUrl : '',
@@ -1409,6 +1445,7 @@ async function getStatusPayload() {
     quota_project_id: cfg.quota_project_id,
     active_account: buildActiveAccountMeta(store),
     accounts: buildAccountsSummary(store),
+    all_runtimes: buildAllAccountsRuntimes(store),
     login_state: authState.status,
     login_error: authState.error,
     auth_url: authState.status === 'pending' ? authState.authUrl : '',
@@ -1443,7 +1480,10 @@ async function fetchAccountSummaryOnly(acc) {
 
   const errors = [];
   const subscription = subRes.status === 'fulfilled' ? subRes.value : (errors.push(subRes.reason?.message || '订阅查询失败'), {});
-  const runtimes = rtRes.status === 'fulfilled' ? rtRes.value.runtimes || [] : (errors.push(rtRes.reason?.message || '实例查询失败'), []);
+  const rawRuntimes = rtRes.status === 'fulfilled' ? rtRes.value.runtimes || [] : (errors.push(rtRes.reason?.message || '实例查询失败'), []);
+  const runtimes = rawRuntimes.length > 0
+    ? await enrichRuntimesWithStatus(rawRuntimes, { accountId: acc.id })
+    : [];
   const ccuInfo = ccuRes.status === 'fulfilled' ? ccuRes.value : { ok: false, error: ccuRes.reason?.message || '查询余额失败' };
   const needsReauth = errors.some((e) => /insufficient authentication scopes|401/i.test(e));
 
@@ -1646,6 +1686,7 @@ async function getOverviewPayload({ manual = false, accountId = null } = {}) {
     ...payload,
     active_account: buildActiveAccountMeta(freshStore),
     accounts: buildAccountsSummary(freshStore),
+    all_runtimes: buildAllAccountsRuntimes(freshStore),
     sync_version: syncVersion,
   };
 }
@@ -1855,6 +1896,7 @@ const apiHandlers = {
         keep_alive_enabled: keepAliveEnabled,
         keep_alive_stats: keepAliveStats,
         runtimes: activeRuntimes,
+        all_runtimes: buildAllAccountsRuntimes(),
         accounts: buildAccountsSummary(),
         sync_version: syncVersion,
       };
